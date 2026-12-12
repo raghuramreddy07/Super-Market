@@ -1,0 +1,285 @@
+import { spawnSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { after, beforeEach, describe, it } from 'node:test';
+import { UserRole } from '@prisma/client';
+import request from 'supertest';
+import { createApp } from '../src/app.js';
+import { prisma } from '../src/lib/prisma.js';
+import { authHeaderFor, createTestUser, resetTestDatabase } from './testDb.js';
+
+function createStubOAuthApp(identityRef) {
+  return createApp({
+    oauthVerifier: async () => identityRef.current,
+  });
+}
+
+async function runGoogleOAuthFlow(app, identityRef, identity) {
+  identityRef.current = identity;
+  const startRes = await request(app).get('/api/auth/google');
+  assert.equal(startRes.status, 302);
+  const authUrl = new URL(startRes.headers.location);
+  const state = authUrl.searchParams.get('state');
+  const txCookie = startRes.headers['set-cookie'];
+
+  return request(app)
+    .get('/api/auth/google/callback')
+    .query({ code: 'test-code', state })
+    .set('Cookie', txCookie);
+}
+
+describe('Stage 3: Google OAuth, 2-Role RBAC & Staff Invitations', () => {
+  beforeEach(async () => {
+    await resetTestDatabase();
+    process.env.GOOGLE_CLIENT_ID = 'test-client-id';
+    process.env.GOOGLE_CLIENT_SECRET = 'test-client-secret';
+    process.env.GOOGLE_REDIRECT_URI = 'http://localhost:4000/api/auth/google/callback';
+  });
+
+  after(async () => {
+    await prisma.$disconnect();
+  });
+
+  it('renews only the expired, unclaimed original manager from the CLI', async () => {
+    const bootstrap = (...args) => spawnSync(process.execPath, ['prisma/bootstrapManager.js', ...args],
+      { encoding: 'utf8' });
+    const email = 'owner@example.com';
+    const first = bootstrap(email);
+    assert.equal(first.status, 0, first.stderr);
+    assert.equal(bootstrap('other@example.com').status, 1);
+    assert.equal(bootstrap('--renew', email).status, 1);
+    const expired = new Date(0);
+    const original = await prisma.user.update({
+      where: { email }, data: { inviteExpiresAt: expired },
+    });
+    assert.equal(bootstrap('--renew', 'other@example.com').status, 1);
+    const renewed = bootstrap('--renew', email);
+    assert.equal(renewed.status, 0, renewed.stderr);
+    const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+    assert.equal(user.id, original.id);
+    assert.equal(user.role, 'MANAGER');
+    assert.ok(user.inviteExpiresAt > new Date());
+    await prisma.user.update({
+      where: { email }, data: { inviteExpiresAt: expired, inviteAcceptedAt: new Date() },
+    });
+    assert.equal(bootstrap('--renew', email).status, 1);
+  });
+
+  it('rejects uninvited, unverified, expired, subject-mismatched, and deactivated Google accounts', async () => {
+    const identityRef = { current: null };
+    const app = createStubOAuthApp(identityRef);
+
+    const manager = await createTestUser({
+      fullName: 'Primary Manager',
+      email: 'owner@store.com',
+      role: UserRole.MANAGER,
+      oauthProvider: null,
+      oauthSubject: null,
+      inviteAcceptedAt: null,
+    });
+
+    // 1. Uninvited Google account cannot sign in or self-register
+    const uninvitedRes = await runGoogleOAuthFlow(app, identityRef, {
+      provider: 'google',
+      subject: 'google-stranger',
+      email: 'stranger@gmail.com',
+      emailVerified: true,
+    });
+    assert.equal(uninvitedRes.status, 302);
+    assert.match(uninvitedRes.headers.location, /authError=INVITE_NOT_FOUND/);
+    assert.equal(await prisma.user.count(), 1);
+
+    // 2. Unverified Google email is rejected
+    const unverifiedRes = await runGoogleOAuthFlow(app, identityRef, {
+      provider: 'google',
+      subject: 'google-owner-sub',
+      email: 'owner@store.com',
+      emailVerified: false,
+    });
+    assert.match(unverifiedRes.headers.location, /authError=EMAIL_NOT_VERIFIED/);
+
+    // 3. First valid verified manager login binds oauthSubject & inviteAcceptedAt
+    const managerLogin = await runGoogleOAuthFlow(app, identityRef, {
+      provider: 'google',
+      subject: 'google-owner-sub',
+      email: 'OWNER@store.com',
+      emailVerified: true,
+    });
+    assert.equal(managerLogin.status, 302);
+    assert.equal(managerLogin.headers.location, 'http://localhost:5173');
+    const managerCookies = managerLogin.headers['set-cookie'];
+
+    const meRes = await request(app).get('/api/auth/me').set('Cookie', managerCookies);
+    assert.equal(meRes.status, 200);
+    assert.equal(meRes.body.user.role, 'MANAGER');
+
+    // 4. Returning login with different Google subject on same email is rejected
+    const hijackRes = await runGoogleOAuthFlow(app, identityRef, {
+      provider: 'google',
+      subject: 'different-google-sub',
+      email: 'owner@store.com',
+      emailVerified: true,
+    });
+    assert.match(hijackRes.headers.location, /authError=OAUTH_SUBJECT_MISMATCH/);
+
+    // 5. Expired staff invite is rejected until manager renews it
+    const expiredStaff = await prisma.user.create({
+      data: {
+        fullName: 'Expired Staff',
+        email: 'staff@store.com',
+        role: UserRole.STAFF,
+        invitedById: manager.id,
+        invitedAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
+        inviteExpiresAt: new Date(Date.now() - 60 * 1000),
+      },
+    });
+
+    const expiredRes = await runGoogleOAuthFlow(app, identityRef, {
+      provider: 'google',
+      subject: 'google-staff-sub',
+      email: 'staff@store.com',
+      emailVerified: true,
+    });
+    assert.match(expiredRes.headers.location, /authError=INVITE_EXPIRED/);
+
+    // Manager renews invite -> staff can now sign in
+    const renewRes = await request(app)
+      .post(`/api/users/${expiredStaff.id}/renew-invite`)
+      .set('Cookie', managerCookies);
+    assert.equal(renewRes.status, 200);
+    assert.equal(renewRes.body.user.inviteStatus, 'PENDING');
+
+    const staffLogin = await runGoogleOAuthFlow(app, identityRef, {
+      provider: 'google',
+      subject: 'google-staff-sub',
+      email: 'staff@store.com',
+      emailVerified: true,
+    });
+    assert.equal(staffLogin.headers.location, 'http://localhost:5173');
+    const staffCookies = staffLogin.headers['set-cookie'];
+
+    // 6. Deactivated staff is immediately blocked even with existing cookie
+    await request(app)
+      .patch(`/api/users/${expiredStaff.id}/status`)
+      .set('Cookie', managerCookies)
+      .send({ isActive: false });
+    const blockedMe = await request(app).get('/api/auth/me').set('Cookie', staffCookies);
+    assert.equal(blockedMe.status, 401);
+  });
+
+  it('enforces 2-role RBAC: manager assigns roles, self-service changes blocked, costPrice hidden from STAFF', async () => {
+    const app = createApp();
+    const manager = await createTestUser({ email: 'manager@test.local', role: UserRole.MANAGER });
+    const staff = await createTestUser({
+      fullName: 'Staff One',
+      email: 'staff@test.local',
+      role: UserRole.STAFF,
+    });
+
+    const managerAuth = authHeaderFor(manager);
+    const staffAuth = authHeaderFor(staff);
+
+    // Staff cannot list or invite users
+    const staffListUsers = await request(app).get('/api/users').set('Authorization', staffAuth);
+    assert.equal(staffListUsers.status, 403);
+
+    const setRole = (auth, id, role) => request(app).patch(`/api/users/${id}/role`)
+      .set('Authorization', auth).send({ role });
+    await setRole(staffAuth, staff.id, 'MANAGER').expect(403);
+    await setRole(managerAuth, manager.id, 'STAFF').expect(400);
+    await setRole(managerAuth, staff.id, 'ADMIN').expect(400);
+    await setRole(managerAuth, staff.id, 'MANAGER').expect(200);
+    await request(app).get('/api/users').set('Authorization', staffAuth).expect(200);
+    await setRole(managerAuth, staff.id, 'STAFF').expect(200);
+    await request(app).get('/api/users').set('Authorization', staffAuth).expect(403);
+
+    // Only managers can invite another manager
+    const managerInvite = await request(app)
+      .post('/api/users')
+      .set('Authorization', managerAuth)
+      .send({ fullName: 'Second Manager', email: 'second@store.com', role: 'MANAGER' });
+    assert.equal(managerInvite.status, 201);
+    assert.equal(managerInvite.body.user.role, 'MANAGER');
+    await request(app).post('/api/users').set('Authorization', staffAuth)
+      .send({ fullName: 'Another Manager', email: 'another@store.com', role: 'MANAGER' }).expect(403);
+
+    // Manager invites valid STAFF member -> stored in users table
+    const inviteOk = await request(app)
+      .post('/api/users')
+      .set('Authorization', managerAuth)
+      .send({ fullName: 'New Cashier', email: 'cashier@store.com' });
+    assert.equal(inviteOk.status, 201);
+    assert.equal(inviteOk.body.user.role, 'STAFF');
+    assert.equal(inviteOk.body.user.inviteStatus, 'PENDING');
+
+    // Cannot change role via PATCH
+    const rolePatch = await request(app)
+      .patch(`/api/users/${staff.id}`)
+      .set('Authorization', managerAuth)
+      .send({ fullName: 'Staff One', role: 'MANAGER' });
+    assert.equal(rolePatch.status, 400);
+
+    // Manager cannot deactivate self or last active manager
+    const selfDeactivate = await request(app)
+      .patch(`/api/users/${manager.id}/status`)
+      .set('Authorization', managerAuth)
+      .send({ isActive: false });
+    assert.equal(selfDeactivate.status, 400);
+
+    // Cost price hidden from STAFF
+    const catRes = await request(app)
+      .post('/api/categories')
+      .set('Authorization', managerAuth)
+      .send({ name: 'Dairy' });
+    const prodRes = await request(app)
+      .post('/api/products')
+      .set('Authorization', managerAuth)
+      .send({
+        categoryId: catRes.body.category.id,
+        name: 'Whole Milk 1L',
+        costPrice: '1.25',
+        sellingPrice: '2.10',
+        reorderLevel: '5',
+      });
+    assert.equal(prodRes.body.product.costPrice, '1.25');
+
+    const staffProducts = await request(app).get('/api/products').set('Authorization', staffAuth);
+    assert.equal(staffProducts.status, 200);
+    assert.equal(staffProducts.body.products[0].sellingPrice, '2.10');
+    assert.equal(staffProducts.body.products[0].costPrice, undefined);
+  });
+
+  it('enforces uniqueness and fractional reorder validation on products & customers', async () => {
+    const app = createApp();
+    const manager = await createTestUser({ email: 'manager@test.local', role: UserRole.MANAGER });
+    const auth = authHeaderFor(manager);
+
+    const catRes = await request(app)
+      .post('/api/categories')
+      .set('Authorization', auth)
+      .send({ name: 'Produce' });
+
+    const fracInvalid = await request(app)
+      .post('/api/products')
+      .set('Authorization', auth)
+      .send({
+        categoryId: catRes.body.category.id,
+        name: 'Avocado',
+        allowFractionalQty: false,
+        sellingPrice: '1.50',
+        reorderLevel: '2.5',
+      });
+    assert.equal(fracInvalid.status, 400);
+
+    const cust1 = await request(app)
+      .post('/api/customers')
+      .set('Authorization', auth)
+      .send({ fullName: 'Jane Doe', phone: '9876543210' });
+    assert.equal(cust1.status, 201);
+
+    const custDup = await request(app)
+      .post('/api/customers')
+      .set('Authorization', auth)
+      .send({ fullName: 'Jane Two', phone: '9876543210' });
+    assert.equal(custDup.status, 409);
+  });
+});

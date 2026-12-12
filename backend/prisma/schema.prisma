@@ -1,0 +1,284 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  MANAGER
+  STAFF
+
+  @@map("user_role")
+}
+
+enum PurchaseStatus {
+  DRAFT
+  RECEIVED
+  CANCELLED
+
+  @@map("purchase_status")
+}
+
+enum SaleStatus {
+  COMPLETED
+  VOIDED
+
+  @@map("sale_status")
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  MOBILE
+  OTHER
+
+  @@map("payment_method")
+}
+
+enum AdjustmentReason {
+  DAMAGED
+  EXPIRED
+  MISSING
+  CORRECTION
+
+  @@map("adjustment_reason")
+}
+
+model User {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  fullName         String    @map("full_name") @db.VarChar(120)
+  email            String    @unique @db.VarChar(255)
+  role             UserRole
+  oauthProvider    String?   @map("oauth_provider") @db.VarChar(32)
+  oauthSubject     String?   @map("oauth_subject") @db.VarChar(255)
+  invitedById      String?   @map("invited_by_id") @db.Uuid
+  invitedAt        DateTime? @map("invited_at") @db.Timestamptz(6)
+  inviteExpiresAt  DateTime? @map("invite_expires_at") @db.Timestamptz(6)
+  inviteAcceptedAt DateTime? @map("invite_accepted_at") @db.Timestamptz(6)
+  isActive         Boolean   @default(true) @map("is_active")
+  lastLoginAt      DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  invitedBy          User?             @relation("UserInvites", fields: [invitedById], references: [id], onDelete: Restrict)
+  invitedUsers       User[]            @relation("UserInvites")
+  createdProducts    Product[]         @relation("ProductCreatedBy")
+  updatedProducts    Product[]         @relation("ProductUpdatedBy")
+  createdPurchases   Purchase[]        @relation("PurchaseCreatedBy")
+  receivedPurchases  Purchase[]        @relation("PurchaseReceivedBy")
+  cancelledPurchases Purchase[]        @relation("PurchaseCancelledBy")
+  cashierSales       Sale[]            @relation("SaleCashier")
+  voidedSales        Sale[]            @relation("SaleVoidedBy")
+  stockAdjustments   StockAdjustment[] @relation("StockAdjustmentUser")
+
+  @@index([role, isActive])
+  @@index([invitedById])
+  @@map("users")
+}
+
+model Category {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String    @unique @db.VarChar(100)
+  description String?
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  products Product[]
+
+  @@index([isActive])
+  @@map("categories")
+}
+
+model Product {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  categoryId         String   @map("category_id") @db.Uuid
+  sku                String   @unique @db.VarChar(64)
+  barcode            String?  @unique @db.VarChar(64)
+  name               String   @db.VarChar(200)
+  description        String?
+  unitOfMeasure      String   @default("unit") @map("unit_of_measure") @db.VarChar(20)
+  allowFractionalQty Boolean  @default(false) @map("allow_fractional_qty")
+  costPrice          Decimal  @default(0) @map("cost_price") @db.Decimal(22, 12)
+  sellingPrice       Decimal  @map("selling_price") @db.Decimal(12, 2)
+  currentStock       Decimal  @default(0) @map("current_stock") @db.Decimal(12, 3)
+  reorderLevel       Decimal  @default(0) @map("reorder_level") @db.Decimal(12, 3)
+  isActive           Boolean  @default(true) @map("is_active")
+  createdById        String   @map("created_by_id") @db.Uuid
+  updatedById        String   @map("updated_by_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  category         Category          @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdBy        User              @relation("ProductCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy        User              @relation("ProductUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  purchaseItems    PurchaseItem[]
+  saleItems        SaleItem[]
+  stockAdjustments StockAdjustment[]
+
+  @@index([categoryId])
+  @@index([name])
+  @@index([isActive])
+  @@index([currentStock, reorderLevel])
+  @@map("products")
+}
+
+model Supplier {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String   @db.VarChar(150)
+  contactName String?  @map("contact_name") @db.VarChar(120) @ignore
+  phone       String?  @db.VarChar(40)
+  email       String?  @db.VarChar(255)
+  address     String?
+  taxId       String?  @map("tax_id") @db.VarChar(64)
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  purchases Purchase[]
+
+  @@index([name])
+  @@index([isActive])
+  @@map("suppliers")
+}
+
+model Customer {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  fullName  String   @map("full_name") @db.VarChar(150)
+  phone     String?  @unique @db.VarChar(40)
+  email     String?  @unique @db.VarChar(255)
+  address   String?
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  sales Sale[]
+
+  @@index([fullName])
+  @@index([isActive])
+  @@map("customers")
+}
+
+model Purchase {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  purchaseNumber String         @unique @map("purchase_number") @db.VarChar(40)
+  supplierId     String         @map("supplier_id") @db.Uuid
+  status         PurchaseStatus @default(DRAFT)
+  subtotalAmount Decimal        @default(0) @map("subtotal_amount") @db.Decimal(12, 2)
+  taxAmount      Decimal        @default(0) @map("tax_amount") @db.Decimal(12, 2)
+  discountAmount Decimal        @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  totalAmount    Decimal        @default(0) @map("total_amount") @db.Decimal(12, 2)
+  notes          String?
+  createdById    String         @map("created_by_id") @db.Uuid
+  receivedById   String?        @map("received_by_id") @db.Uuid
+  receivedAt     DateTime?      @map("received_at") @db.Timestamptz(6)
+  cancelledById  String?        @map("cancelled_by_id") @db.Uuid
+  cancelledAt    DateTime?      @map("cancelled_at") @db.Timestamptz(6)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  supplier    Supplier       @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  createdBy   User           @relation("PurchaseCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  receivedBy  User?          @relation("PurchaseReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
+  cancelledBy User?          @relation("PurchaseCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  items       PurchaseItem[]
+
+  @@index([supplierId])
+  @@index([status, createdAt])
+  @@index([receivedAt])
+  @@map("purchases")
+}
+
+model PurchaseItem {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  purchaseId String   @map("purchase_id") @db.Uuid
+  productId  String   @map("product_id") @db.Uuid
+  quantity   Decimal  @db.Decimal(12, 3)
+  unitCost   Decimal  @map("unit_cost") @db.Decimal(12, 2)
+  lineTotal  Decimal  @map("line_total") @db.Decimal(12, 2)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([purchaseId, productId])
+  @@index([purchaseId])
+  @@index([productId])
+  @@map("purchase_items")
+}
+
+model Sale {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  saleNumber     String        @unique @map("sale_number") @db.VarChar(40)
+  checkoutId     String?       @unique @map("checkout_id") @db.Uuid
+  checkoutHash   String?       @map("checkout_hash") @db.VarChar(64)
+  customerId     String?       @map("customer_id") @db.Uuid
+  status         SaleStatus    @default(COMPLETED)
+  paymentMethod  PaymentMethod @map("payment_method")
+  subtotalAmount Decimal       @default(0) @map("subtotal_amount") @db.Decimal(12, 2)
+  taxAmount      Decimal       @default(0) @map("tax_amount") @db.Decimal(12, 2)
+  discountAmount Decimal       @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  totalAmount    Decimal       @default(0) @map("total_amount") @db.Decimal(12, 2)
+  notes          String?
+  cashierId      String        @map("cashier_id") @db.Uuid
+  completedAt    DateTime?     @map("completed_at") @db.Timestamptz(6)
+  voidedById     String?       @map("voided_by_id") @db.Uuid
+  voidedAt       DateTime?     @map("voided_at") @db.Timestamptz(6)
+  voidReason     String?       @map("void_reason")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  customer Customer?  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  cashier  User       @relation("SaleCashier", fields: [cashierId], references: [id], onDelete: Restrict)
+  voidedBy User?      @relation("SaleVoidedBy", fields: [voidedById], references: [id], onDelete: Restrict)
+  items    SaleItem[]
+
+  @@index([customerId])
+  @@index([cashierId])
+  @@index([status, completedAt])
+  @@index([createdAt])
+  @@map("sales")
+}
+
+model SaleItem {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  saleId           String   @map("sale_id") @db.Uuid
+  productId        String   @map("product_id") @db.Uuid
+  quantity         Decimal  @db.Decimal(12, 3)
+  unitPrice        Decimal  @map("unit_price") @db.Decimal(12, 2)
+  unitCostSnapshot Decimal  @map("unit_cost") @db.Decimal(22, 12)
+  discountAmount   Decimal  @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  lineTotal        Decimal  @map("line_total") @db.Decimal(12, 2)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  sale    Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([saleId])
+  @@index([productId])
+  @@map("sale_items")
+}
+
+model StockAdjustment {
+  id           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  productId    String           @map("product_id") @db.Uuid
+  reason       AdjustmentReason
+  quantityDelta Decimal         @map("quantity_delta") @db.Decimal(12, 3)
+  unitCost      Decimal?         @map("unit_cost") @db.Decimal(12, 2)
+  stockBefore  Decimal          @map("stock_before") @db.Decimal(12, 3)
+  stockAfter   Decimal          @map("stock_after") @db.Decimal(12, 3)
+  notes        String
+  adjustedById String           @map("adjusted_by_id") @db.Uuid
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  product    Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  adjustedBy User    @relation("StockAdjustmentUser", fields: [adjustedById], references: [id], onDelete: Restrict)
+
+  @@index([productId, createdAt])
+  @@index([reason, createdAt])
+  @@index([adjustedById])
+  @@map("stock_adjustments")
+}
