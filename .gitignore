@@ -1,9 +1,39 @@
+# Local configuration and credentials at any project depth
+.env
+.env.*
+!.env.example
+.envrc
+.npmrc
+.pgpass
+*.pem
+*.key
+*.p12
+*.pfx
+client_secret*.json
+service-account*.json
+.aws/
+
+# Dependencies, generated output and caches
 node_modules/
 dist/
 build/
-.env
-.env.local
-.env.test
-.pgdata/
-*.log
+.vite/
 coverage/
+*.log
+*.tsbuildinfo
+playwright-report/
+test-results/
+
+# Local database files and backups (keep Prisma migrations tracked)
+.pgdata/
+*.dump
+*.backup
+*.sql.gz
+*.sql
+!backend/prisma/migrations/**/migration.sql
+
+# Local tooling and OS metadata
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
