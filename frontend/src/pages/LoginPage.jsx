@@ -1,3 +1,4 @@
+import { apiUrl } from '../api/client.js';
 import { Brand } from '../components/AppLayout';
 import { useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -53,7 +54,7 @@ export function LoginPage() {
           </div>
         )}
 
-        <a href="/api/auth/google" className="btn btn-primary" style={{ textDecoration: 'none' }}>
+        <a href={apiUrl('/auth/google')} className="btn btn-primary" style={{ textDecoration: 'none' }}>
           Continue with Google
         </a>
 

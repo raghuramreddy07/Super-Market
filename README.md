@@ -17,10 +17,31 @@ Only two roles exist in the database (`MANAGER` and `STAFF`), enforced server-si
 - **`MANAGER`**: Full access — manages staff invitations (`POST /api/users` defaults to `STAFF` and accepts `MANAGER`, `PATCH /api/users/:id/role` changes another account’s role, `POST /api/users/:id/renew-invite`, deactivate/activate), categories, products (including cost prices & archiving), suppliers, customers, purchases (create/edit/receive/cancel), sales (POS + discounts + voiding), all stock adjustments (including `CORRECTION`), and financial reports.
 - **`STAFF`**: POS checkout (required customer name and mobile, no discounts), sales history (no voiding), customers, categories/products/suppliers (cost prices hidden), purchases (create/edit/receive), `DAMAGED`/`EXPIRED`/`MISSING` stock adjustments, and non-financial overview/adjustment reports.
 
-## First Manager Setup & Google OAuth Configuration
+## Frontend with the deployed Render API
+
+Run `npm ci` and `npm run dev` in `frontend` and open `http://localhost:5173`.
+The default upstream is https://super-market-841u.onrender.com. Local checkout and inventory
+actions affect production. Copy `frontend/.env.example` to `frontend/.env.local` to override
+the Vite proxy target with API_ORIGIN. Keep VITE_API_BASE=/api so requests and OAuth
+cookies use the frontend host. Never put backend credentials in frontend variables.
+
+For Vercel choose the frontend root, Vite, npm run build and dist. The external /api rewrite
+in frontend/vercel.json sets the production upstream. Update it if Render changes hosts.
+Use NODE_ENV=production on Render and keep the database and authentication secrets there.
+Set CORS_ORIGIN to comma-separated trusted origins without trailing slashes. Set FRONTEND_URL
+to the active frontend origin and GOOGLE_REDIRECT_URI to that origin plus
+`/api/auth/google/callback`. Register this exact callback in Google Cloud. For local testing
+use http://localhost:5173, then switch both redirect settings to the final HTTPS Vercel origin.
+The backend supports one active OAuth redirect pair at a time.
+
+## Separate local backend setup (optional)
+
+For an isolated local backend only, override API_ORIGIN=http://127.0.0.1:4000 in
+frontend/.env.local before starting Vite. Keep production databases out of local tests.
+
 
 1. Configure Google Cloud Console OAuth 2.0 Web Client credentials:
-   - Authorized redirect URI: `http://localhost:4000/api/auth/google/callback`
+   - Authorized redirect URI: `http://localhost:5173/api/auth/google/callback`
 2. Ensure PostgreSQL is running locally (`127.0.0.1:5432`) with databases `supermarket_db` and `supermarket_test` owned by role `supermarket`.
 3. Configure backend environment and run migrations:
    ```bash

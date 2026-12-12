@@ -1,4 +1,8 @@
-const API_BASE = import.meta.env.VITE_API_BASE || '/api';
+const API_BASE = (import.meta.env.VITE_API_BASE || '/api').replace(/\/+$/, '');
+
+export function apiUrl(path) {
+  return API_BASE + '/' + path.replace(/^\/?(?:api\/)?/, '');
+}
 
 export async function apiRequest(path, options = {}) {
   const { method = 'GET', body, headers = {} } = options;
@@ -16,7 +20,7 @@ export async function apiRequest(path, options = {}) {
     config.body = JSON.stringify(body);
   }
 
-  const res = await fetch(`${API_BASE}${path}`, config);
+  const res = await fetch(apiUrl(path), config);
   const text = await res.text();
   let data = null;
   try {
