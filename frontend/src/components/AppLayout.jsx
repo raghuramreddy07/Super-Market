@@ -1,8 +1,10 @@
 import {
   BarChart3,
+  CalendarClock,
   ClipboardList,
   LogOut,
   Package,
+  RotateCcw,
   ShoppingCart,
   SlidersHorizontal,
   Truck,
@@ -15,11 +17,13 @@ import {
   CalendarDays,
   Store,
   Menu,
+  WalletCards,
   X,
 } from 'lucide-react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useState, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { NotificationBell } from './NotificationBell';
 import { Feedback } from './UI';
 const groups = [
   [
@@ -27,16 +31,23 @@ const groups = [
     ['dashboard', 'Dashboard', LayoutDashboard],
     ['pos', 'POS checkout', ShoppingCart],
     ['sales', 'Sales history', Receipt],
+    ['returns', 'Returns & refunds', RotateCcw],
   ],
   [
     'Inventory',
     ['products', 'Products', Package],
     ['categories', 'Categories', Shapes],
     ['purchases', 'Purchases', ClipboardList],
+    ['expiry', 'Expiry management', CalendarClock],
     ['adjustments', 'Adjustments', SlidersHorizontal],
   ],
   ['Directory', ['suppliers', 'Suppliers', Truck], ['customers', 'Customers', Contact]],
-  ['Management', ['reports', 'Reports', BarChart3], ['users', 'Users & invites', Users]],
+  [
+    'Management',
+    ['payments', 'Outstanding payments', WalletCards],
+    ['reports', 'Reports', BarChart3],
+    ['users', 'Users & invites', Users],
+  ],
 ];
 export function Brand() {
   return (
@@ -61,7 +72,7 @@ function Sidebar({ close }) {
           <section key={title}>
             <small>{title}</small>
             {links.map(([path, name, Icon]) =>
-              path === 'users' && user.role !== 'MANAGER' ? null : (
+              (path === 'users' || path === 'payments') && user.role !== 'MANAGER' ? null : (
                 <NavLink key={path} title={name} className="nav-link" to={'/' + path} onClick={close}>
                   <Icon size={18} />
                   <span>{name}</span>
@@ -119,6 +130,7 @@ export function AppLayout() {
               year: 'numeric',
             })}
           </span>
+          {user.role === 'MANAGER' && <NotificationBell />}
           <span className="avatar">
             {user.fullName
               .split(' ')

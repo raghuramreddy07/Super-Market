@@ -27,7 +27,8 @@ export function PosPage() {
     [basket, setBasket] = useState(false);
   const [loading, setLoading] = useState(true),
     [lookup, setLookup] = useState('');
-  const { confirm } = useFeedback();
+  const { confirm, notify } = useFeedback();
+  const scanBuffer = useRef({ chars: '', lastTime: 0 });
 
   async function loadCatalog() {
     const prodData = await apiRequest('/products');
@@ -56,27 +57,30 @@ export function PosPage() {
     setReceipt(null);
     if (Number(product.currentStock) <= 0) {
       setError(`"${product.name}" is out of stock.`);
-      return;
+      return false;
     }
 
-    setCart((prev) => {
-      const existing = prev.find((item) => item.product.id === product.id);
-      if (existing) {
-        const nextQty = Number(existing.quantity) + 1;
-        if (nextQty > Number(product.currentStock)) {
-          setError(
-            `Only ${product.currentStock} ${product.unitOfMeasure} of "${product.name}" available.`,
-          );
-          return prev;
-        }
-        return prev.map((item) =>
+    const existing = cart.find((item) => item.product.id === product.id);
+    if (existing) {
+      const nextQty = Number(existing.quantity) + 1;
+      if (nextQty > Number(product.currentStock)) {
+        setError(
+          `Only ${product.currentStock} ${product.unitOfMeasure} of "${product.name}" available.`,
+        );
+        return false;
+      }
+      setCart((prev) =>
+        prev.map((item) =>
           item.product.id === product.id
             ? { ...item, quantity: product.allowFractionalQty ? nextQty.toFixed(3) : String(nextQty) }
             : item,
-        );
-      }
-      return [...prev, { product, quantity: String(Math.min(1, +product.currentStock)) }];
-    });
+        ),
+      );
+      return true;
+    }
+
+    setCart((prev) => [...prev, { product, quantity: String(Math.min(1, +product.currentStock)) }]);
+    return true;
   }
 
   function updateQty(productId, value) {
@@ -170,17 +174,105 @@ export function PosPage() {
     };
   }, [phone]);
   const shown = filteredProducts.filter((p) => !category || category === p.category?.name);
+
+  async function lookupAndAddBarcode(rawCode, { fallbackSingleMatch = false } = {}) {
+    const code = String(rawCode ?? '').trim();
+    if (!code) return;
+    setError('');
+    setReceipt(null);
+
+    const lower = code.toLowerCase();
+    let product = products.find(
+      (p) =>
+        (p.barcode && p.barcode.toLowerCase() === lower) ||
+        (p.sku && p.sku.toLowerCase() === lower),
+    );
+
+    if (!product && fallbackSingleMatch && shown.length === 1) {
+      product = shown[0];
+    }
+
+    if (!product) {
+      try {
+        const data = await apiRequest(`/products/barcode/${encodeURIComponent(code)}`);
+        if (data?.product) {
+          if (!data.product.isActive) {
+            setError(`Product "${data.product.name}" (barcode ${code}) is inactive and cannot be sold.`);
+            return;
+          }
+          product = data.product;
+          setProducts((prev) =>
+            prev.some((p) => p.id === product.id) ? prev : [...prev, product],
+          );
+        }
+      } catch (err) {
+        if (err.status === 404) {
+          setError(`No product found for barcode "${code}". Check the barcode or add it under Products.`);
+        } else {
+          setError(err.message);
+        }
+        return;
+      }
+    }
+
+    if (Number(product.currentStock) <= 0) {
+      setError(`"${product.name}" is out of stock.`);
+      return;
+    }
+
+    if (addToCart(product)) {
+      notify(`Added ${product.name} to basket.`);
+      setQuery('');
+    }
+  }
+
+  // Global keyboard-wedge USB barcode scanner support (does not interfere with normal typing in inputs).
+  useEffect(() => {
+    function handleGlobalKeyDown(e) {
+      if (submitting || e.ctrlKey || e.altKey || e.metaKey) return;
+
+      const target = e.target;
+      const tag = target?.tagName;
+      const isEditable =
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target?.isContentEditable;
+      if (isEditable) return;
+
+      const now = Date.now();
+      const gap = now - scanBuffer.current.lastTime;
+
+      if (e.key === 'Enter') {
+        const code = scanBuffer.current.chars.trim();
+        scanBuffer.current = { chars: '', lastTime: 0 };
+        if (code.length >= 3) {
+          e.preventDefault();
+          lookupAndAddBarcode(code, { fallbackSingleMatch: false });
+        }
+        return;
+      }
+
+      if (e.key.length === 1) {
+        if (gap > 100) {
+          scanBuffer.current.chars = e.key;
+        } else {
+          scanBuffer.current.chars += e.key;
+        }
+        scanBuffer.current.lastTime = now;
+      }
+    }
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [products, cart, submitting]);
+
   function scan(e) {
     if (e.key !== 'Enter') return;
     const code = query.trim();
     if (!code) return;
-    const p =
-      products.find((p) => code && (p.barcode === code || p.sku === code)) ||
-      (shown.length === 1 && shown[0]);
-    if (p) {
-      addToCart(p);
-      setQuery('');
-    }
+    e.preventDefault();
+    lookupAndAddBarcode(code, { fallbackSingleMatch: true });
   }
   function step(item, d) {
     const n = Number(item.quantity) + d;

@@ -4,11 +4,14 @@ import { AppLayout } from './components/AppLayout.jsx';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { AdjustmentsPage } from './pages/AdjustmentsPage.jsx';
 import { DirectoryPage } from './pages/DirectoryPage.jsx';
+import { ExpiryPage } from './pages/ExpiryPage.jsx';
 import { LoginPage } from './pages/LoginPage.jsx';
+import { OutstandingPaymentsPage } from './pages/OutstandingPaymentsPage.jsx';
 import { PosPage } from './pages/PosPage.jsx';
 import { ProductsPage } from './pages/ProductsPage.jsx';
 import { PurchasesPage } from './pages/PurchasesPage.jsx';
 import { ReportsPage } from './pages/ReportsPage.jsx';
+import { ReturnsPage } from './pages/ReturnsPage.jsx';
 import { SalesHistoryPage } from './pages/SalesHistoryPage.jsx';
 import { UsersPage } from './pages/UsersPage.jsx';
 
@@ -52,10 +55,20 @@ export function App() {
             <Route path="/customers" element={<DirectoryPage key="customers" type="customers" />} />
             <Route path="/pos" element={<PosPage />} />
             <Route path="/sales" element={<SalesHistoryPage />} />
+            <Route path="/returns" element={<ReturnsPage />} />
             <Route path="/products" element={<ProductsPage />} />
             <Route path="/purchases" element={<PurchasesPage />} />
+            <Route path="/expiry" element={<ExpiryPage />} />
             <Route path="/adjustments" element={<AdjustmentsPage />} />
             <Route path="/directory" element={<Navigate to="/customers" replace />} />
+            <Route
+              path="/payments"
+              element={
+                <ProtectedRoute allowedRoles={['MANAGER']}>
+                  <OutstandingPaymentsPage />
+                </ProtectedRoute>
+              }
+            />
             <Route path="/reports" element={<ReportsPage />} />
             <Route
               path="/users"

@@ -194,11 +194,24 @@ export function ProductsPage() {
                   />
                 </label>
                 <label>
-                  Barcode (optional)
+                  Barcode (optional — scan or type)
                   <input
+                    placeholder="Scan USB barcode or enter manually"
+                    autoComplete="off"
                     value={productForm.barcode}
-                    onChange={(e) => setProductForm({ ...productForm, barcode: e.target.value })}
+                    onChange={(e) => {
+                      setError('');
+                      setProductForm({ ...productForm, barcode: e.target.value });
+                    }}
+                    onKeyDown={(e) => {
+                      // USB barcode scanners send Enter after digits; avoid submitting the form prematurely.
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        setProductForm((prev) => ({ ...prev, barcode: prev.barcode.trim() }));
+                      }
+                    }}
                   />
+                  <small>Must be unique if provided. Leave blank for products without barcodes.</small>
                 </label>
                 <label>
                   Unit (unit, kg, l, pack)

@@ -132,25 +132,42 @@ export function SalesHistoryPage() {
                 </div>
               )}
 
-              {canVoid && selectedSale.status === 'COMPLETED' && (
-                <div className="stack" style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-                  <label>
-                    Void Reason
-                    <input
-                      type="text"
-                      value={voidReason}
-                      onChange={(e) => setVoidReason(e.target.value)}
-                      placeholder="e.g., Duplicate checkout or customer return"
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className="btn btn-danger"
-                    onClick={() => handleVoid(selectedSale.id)}
+              {selectedSale.status === 'COMPLETED' && (
+                <div className="toolbar" style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+                  <Link
+                    className="btn btn-secondary"
+                    to={`/returns?bill=${encodeURIComponent(selectedSale.saleNumber)}`}
                   >
-                    Void Sale &amp; Restore Stock
-                  </button>
+                    Process Return / Refund
+                  </Link>
                 </div>
+              )}
+
+              {canVoid && selectedSale.status === 'COMPLETED' && (
+                selectedSale.hasReturns ? (
+                  <small>
+                    This sale has recorded returns and cannot be voided. Process remaining items under Returns &amp; Refunds.
+                  </small>
+                ) : (
+                  <div className="stack" style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+                    <label>
+                      Void Reason
+                      <input
+                        type="text"
+                        value={voidReason}
+                        onChange={(e) => setVoidReason(e.target.value)}
+                        placeholder="e.g., Duplicate checkout"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      onClick={() => handleVoid(selectedSale.id)}
+                    >
+                      Void Sale &amp; Restore Stock
+                    </button>
+                  </div>
+                )
               )}
             </>
             <ErrorBox error={error} />
