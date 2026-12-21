@@ -65,7 +65,7 @@ export function AiAssistant() {
             <button aria-label="Close assistant" onClick={close}><X size={20} /></button>
           </div>
           <div className="ai-log" role="log" aria-label="Conversation" ref={log}>
-            <p>Ask a general question. I can’t access store records. Please leave out sensitive information.</p>
+            <p>Ask about today’s sales, low stock, expiry dates, supplier balances or best sellers. Please leave out personal details.</p>
             {turns.map(({ message, reply }, index) => (
               <Fragment key={index}>
                 <p className="ai-question">{message}</p>
