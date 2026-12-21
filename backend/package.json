@@ -11,7 +11,8 @@
     "prisma:deploy": "prisma migrate deploy",
     "prisma:seed": "node prisma/seed.js",
     "bootstrap:manager": "node prisma/bootstrapManager.js",
-    "test": "node --test --test-concurrency=1 tests/*.test.js"
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
+    "postinstall": "prisma generate"
   },
   "dependencies": {
     "@prisma/client": "^6.6.0",
@@ -24,10 +25,10 @@
     "jose": "^6.3.1",
     "jsonwebtoken": "^9.0.2",
     "node-cron": "^3.0.3",
+    "prisma": "^6.6.0",
     "zod": "^3.24.2"
   },
   "devDependencies": {
-    "prisma": "^6.6.0",
     "supertest": "^7.1.0"
   }
 }

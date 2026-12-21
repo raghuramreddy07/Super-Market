@@ -21,6 +21,7 @@ import { usersRouter } from './modules/users/users.routes.js';
 
 export function createApp({ oauthVerifier } = {}) {
   const app = express();
+  if (process.env.RENDER === 'true') app.set('trust proxy', 1);
 
   app.use(helmet());
   app.use(
