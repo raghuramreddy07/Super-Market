@@ -46,14 +46,16 @@ aiRouter.post('/chat', chatLimit, validate({ body: chatBody }), async (req, res,
     input.push({ role: 'user', content: req.body.message });
 
     const response = await client.chat.completions.create({
-      model: 'llama-3.1-8b-instant',
+      model: 'openai/gpt-oss-20b',
       messages: [
         {
           role: 'system',
-          content: 'You are the AI Supermarket Assistant. Answer general questions briefly in plain text. You cannot access store records or perform actions. Do not analyze store data, forecast demand or make business recommendations.',
+          content: 'You are the AI Supermarket Assistant. Answer general questions briefly in plain text. You cannot access store records or perform actions. For requests to see sales, explain this and direct the manager to Sales history. Do not analyze store data, forecast demand or make business recommendations.',
         },
         ...input,
       ],
+      reasoning_effort: 'low',
+      include_reasoning: false,
       max_completion_tokens: 800,
     });
     const choice = response.choices?.[0];
@@ -64,7 +66,10 @@ aiRouter.post('/chat', chatLimit, validate({ body: chatBody }), async (req, res,
     return res.json({ reply });
   } catch (err) {
     if (env.NODE_ENV !== 'test') {
-      console.error('Groq chat failed', { status: err.status, type: err.name });
+      console.error('Groq chat failed', { status: err.status, type: err.name, code: err.code });
+    }
+    if (err.code === 'model_not_found') {
+      return next(new AppError(503, 'AI_MODEL_UNAVAILABLE', 'The configured AI model is unavailable. Please contact the administrator.'));
     }
     if (err.status === 401 || err.status === 403) {
       return next(new AppError(503, 'AI_ACCESS_ERROR', 'The assistant is unavailable. Check the AI provider configuration.'));

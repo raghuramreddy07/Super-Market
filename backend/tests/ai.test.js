@@ -22,7 +22,7 @@ test('manager chat uses session authorization and returns only safe results', as
   const provider = t.mock.method(globalThis, 'fetch', async () => Response.json(
     status === 200
       ? { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Hello' } }] }
-      : { error: { message: 'private upstream details' } },
+      : { error: { code: status === 404 ? 'model_not_found' : undefined, message: 'private upstream details' } },
     { status },
   ));
   function chat(role) {
@@ -42,13 +42,16 @@ test('manager chat uses session authorization and returns only safe results', as
   assert.equal(String(url), 'https://api.groq.com/openai/v1/chat/completions');
   assert.equal(new Headers(options.headers).get('authorization'), 'Bearer unused-test-key');
   const payload = JSON.parse(options.body);
-  assert.equal(payload.model, 'llama-3.1-8b-instant');
+  assert.equal(payload.model, 'openai/gpt-oss-20b');
   assert.equal(payload.messages[0].role, 'system');
   assert.deepEqual(payload.messages.slice(1), [
     { role: 'user', content: 'First' },
     { role: 'assistant', content: 'Answer' },
     { role: 'user', content: 'Hi' },
   ]);
+  status = 404;
+  const unavailable = await chat('MANAGER').send(body).expect(503);
+  assert.equal(unavailable.body.error.code, 'AI_MODEL_UNAVAILABLE');
   status = 401;
   await chat('MANAGER').send(body).expect(503);
   for (status of [429, 500]) {
@@ -59,5 +62,5 @@ test('manager chat uses session authorization and returns only safe results', as
   t.after(() => { env.GROQ_API_KEY = key; });
   env.GROQ_API_KEY = '';
   await chat('MANAGER').send(body).expect(503);
-  assert.equal(provider.mock.callCount(), 4);
+  assert.equal(provider.mock.callCount(), 5);
 });
