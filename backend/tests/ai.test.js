@@ -5,7 +5,7 @@ import request from 'supertest';
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'test-only-secret-for-isolated-chat-tests';
 process.env.DATABASE_URL = 'postgresql://localhost/unused';
-process.env.OPENAI_API_KEY = 'unused-test-key';
+process.env.GROQ_API_KEY = 'unused-test-key';
 const { createApp } = await import('../src/app.js');
 const { prisma } = await import('../src/lib/prisma.js');
 const { signAuthToken, AUTH_COOKIE_NAME } = await import('../src/lib/authToken.js');
@@ -21,7 +21,7 @@ test('manager chat uses session authorization and returns only safe results', as
   let status = 200;
   const provider = t.mock.method(globalThis, 'fetch', async () => Response.json(
     status === 200
-      ? { object: 'response', status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Hello' }] }] }
+      ? { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Hello' } }] }
       : { error: { message: 'private upstream details' } },
     { status },
   ));
@@ -38,20 +38,26 @@ test('manager chat uses session authorization and returns only safe results', as
   }
   assert.equal(provider.mock.callCount(), 0);
   await chat('MANAGER').send(body).expect(200, { reply: 'Hello' });
-  const payload = JSON.parse(provider.mock.calls[0].arguments[1].body);
-  assert.equal(payload.store, false);
-  assert.deepEqual(payload.input, [
+  const [url, options] = provider.mock.calls[0].arguments;
+  assert.equal(String(url), 'https://api.groq.com/openai/v1/chat/completions');
+  assert.equal(new Headers(options.headers).get('authorization'), 'Bearer unused-test-key');
+  const payload = JSON.parse(options.body);
+  assert.equal(payload.model, 'llama-3.1-8b-instant');
+  assert.equal(payload.messages[0].role, 'system');
+  assert.deepEqual(payload.messages.slice(1), [
     { role: 'user', content: 'First' },
     { role: 'assistant', content: 'Answer' },
     { role: 'user', content: 'Hi' },
   ]);
+  status = 401;
+  await chat('MANAGER').send(body).expect(503);
   for (status of [429, 500]) {
     const res = await chat('MANAGER').send(body).expect(status === 429 ? 429 : 502);
     assert.doesNotMatch(res.text, /private upstream details/);
   }
-  const key = env.OPENAI_API_KEY;
-  t.after(() => { env.OPENAI_API_KEY = key; });
-  env.OPENAI_API_KEY = '';
+  const key = env.GROQ_API_KEY;
+  t.after(() => { env.GROQ_API_KEY = key; });
+  env.GROQ_API_KEY = '';
   await chat('MANAGER').send(body).expect(503);
-  assert.equal(provider.mock.callCount(), 3);
+  assert.equal(provider.mock.callCount(), 4);
 });
