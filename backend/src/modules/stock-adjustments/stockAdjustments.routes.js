@@ -1,3 +1,4 @@
+import { deductBatchForAdjustment } from '../../lib/batches.js';
 import { incomingCost } from '../../lib/cost.js';
 import { AdjustmentReason, UserRole } from '@prisma/client';
 import { Router } from 'express';
@@ -16,6 +17,7 @@ router.use(requireAuth, requireRole(UserRole.MANAGER, UserRole.STAFF));
 
 const createAdjustmentSchema = z.object({
   productId: uuidSchema,
+  purchaseItemId: uuidSchema.optional().nullable(),
   reason: z.nativeEnum(AdjustmentReason),
   unitCost: decimalSchema({ label: 'unitCost' }).optional(),
   quantityDelta: decimalSchema({ min: -1000000, allowZero: true, maxDecimals: 3, label: 'quantityDelta' }),
@@ -31,6 +33,7 @@ const listQuerySchema = z.object({
 
 const adjustmentInclude = {
   product: { select: { id: true, sku: true, name: true, unitOfMeasure: true } },
+  salesReturn: { select: { id: true, returnNumber: true } },
   adjustedBy: { select: { id: true, fullName: true, role: true } },
 };
 
@@ -39,6 +42,8 @@ function serializeAdjustment(adj) {
     id: adj.id,
     productId: adj.productId,
     product: adj.product,
+    salesReturnId: adj.salesReturnId || null,
+    salesReturn: adj.salesReturn || null,
     reason: adj.reason,
     quantityDelta: formatQty(adj.quantityDelta),
     stockBefore: formatQty(adj.stockBefore),
@@ -110,6 +115,12 @@ router.post(
       const stockBeforeStr = fromScaledInt(stockBeforeScaled3, 3);
       const stockAfterStr = fromScaledInt(stockAfterScaled3, 3);
       const deltaStr = fromScaledInt(deltaScaled3, 3);
+
+      if (deltaScaled3 < 0n) {
+        await deductBatchForAdjustment(tx, product.id, -deltaScaled3, req.body.purchaseItemId || null);
+      } else if (req.body.purchaseItemId) {
+        throw badRequest('purchaseItemId can only be specified for negative adjustments');
+      }
 
       await tx.product.update({
         where: { id: product.id },

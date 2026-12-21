@@ -1,4 +1,6 @@
 import { incomingCost } from '../../lib/cost.js';
+import { formatDateOnly, parseDateOnly, todayDateString } from '../../lib/date.js';
+import { computePurchasePaymentSummary } from '../../lib/payments.js';
 import { Prisma, PurchaseStatus, UserRole } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -7,7 +9,7 @@ import { formatMoney, formatQty, fromScaledInt, multiplyQtyByMoney, toScaledInt 
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { generateDocumentNumber, lockProductsOrdered, validateProductQty } from '../../lib/inventory.js';
 import { prisma } from '../../lib/prisma.js';
-import { decimalSchema, optionalString, uuidParamSchema, uuidSchema } from '../../lib/schemas.js';
+import { decimalSchema, optionalDateOnlySchema, optionalString, uuidParamSchema, uuidSchema } from '../../lib/schemas.js';
 import { requireAuth, requireRole } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 
@@ -18,10 +20,12 @@ const purchaseItemInputSchema = z.object({
   productId: uuidSchema,
   quantity: decimalSchema({ min: 0, allowZero: false, maxDecimals: 3, label: 'quantity' }),
   unitCost: decimalSchema({ min: 0, allowZero: true, maxDecimals: 2, label: 'unitCost' }),
+  expiryDate: optionalDateOnlySchema('expiryDate'),
 });
 
 const createPurchaseSchema = z.object({
   supplierId: uuidSchema,
+  purchaseDate: optionalDateOnlySchema('purchaseDate'),
   taxAmount: decimalSchema({ min: 0, allowZero: true, maxDecimals: 2, label: 'taxAmount' }).default('0.00'),
   discountAmount: decimalSchema({ min: 0, allowZero: true, maxDecimals: 2, label: 'discountAmount' }).default('0.00'),
   notes: optionalString(1000),
@@ -30,6 +34,7 @@ const createPurchaseSchema = z.object({
 
 const updatePurchaseSchema = z.object({
   supplierId: uuidSchema.optional(),
+  purchaseDate: optionalDateOnlySchema('purchaseDate'),
   taxAmount: decimalSchema({ min: 0, allowZero: true, maxDecimals: 2, label: 'taxAmount' }).optional(),
   discountAmount: decimalSchema({ min: 0, allowZero: true, maxDecimals: 2, label: 'discountAmount' }).optional(),
   notes: optionalString(1000),
@@ -39,8 +44,8 @@ const updatePurchaseSchema = z.object({
 const listQuerySchema = z.object({
   status: z.nativeEnum(PurchaseStatus).optional(),
   supplierId: uuidSchema.optional(),
-  from: z.string().datetime().optional(),
-  to: z.string().datetime().optional(),
+  from: z.string().trim().optional(),
+  to: z.string().trim().optional(),
 });
 
 const purchaseInclude = {
@@ -48,6 +53,7 @@ const purchaseInclude = {
   createdBy: { select: { id: true, fullName: true, role: true } },
   receivedBy: { select: { id: true, fullName: true, role: true } },
   cancelledBy: { select: { id: true, fullName: true, role: true } },
+  payments: { select: { amount: true } },
   items: {
     include: {
       product: { select: { id: true, sku: true, name: true, unitOfMeasure: true } },
@@ -56,12 +62,13 @@ const purchaseInclude = {
   },
 };
 
-function serializePurchase(purchase) {
-  return {
+function serializePurchase(purchase, role) {
+  const base = {
     id: purchase.id,
     purchaseNumber: purchase.purchaseNumber,
     supplierId: purchase.supplierId,
     supplier: purchase.supplier,
+    purchaseDate: formatDateOnly(purchase.purchaseDate),
     status: purchase.status,
     subtotalAmount: formatMoney(purchase.subtotalAmount),
     taxAmount: formatMoney(purchase.taxAmount),
@@ -80,10 +87,23 @@ function serializePurchase(purchase) {
       productId: item.productId,
       product: item.product,
       quantity: formatQty(item.quantity),
+      remainingQty: item.remainingQty !== null && item.remainingQty !== undefined ? formatQty(item.remainingQty) : null,
       unitCost: formatMoney(item.unitCost),
       lineTotal: formatMoney(item.lineTotal),
+      expiryDate: formatDateOnly(item.expiryDate),
     })),
   };
+
+  if (role === UserRole.MANAGER && Array.isArray(purchase.payments)) {
+    const paySummary = computePurchasePaymentSummary(purchase.totalAmount, purchase.payments);
+    base.paidAmount = paySummary.paidAmount;
+    base.balanceAmount = paySummary.balanceAmount;
+    base.paymentStatus = paySummary.paymentStatus;
+    base.paymentStatusLabel = paySummary.paymentStatusLabel;
+    base.paymentCount = paySummary.paymentCount;
+  }
+
+  return base;
 }
 
 async function preparePurchaseItems(tx, itemsInput) {
@@ -117,6 +137,7 @@ async function preparePurchaseItems(tx, itemsInput) {
       quantity: fromScaledInt(qtyScaled3, 3),
       unitCost: fromScaledInt(unitCostScaled2, 2),
       lineTotal: fromScaledInt(lineTotalScaled2, 2),
+      expiryDate: item.expiryDate ? parseDateOnly(item.expiryDate, 'expiryDate') : null,
     };
   });
 
@@ -132,18 +153,18 @@ router.get(
     if (status) where.status = status;
     if (supplierId) where.supplierId = supplierId;
     if (from || to) {
-      where.createdAt = {
-        ...(from ? { gte: new Date(from) } : {}),
-        ...(to ? { lte: new Date(to) } : {}),
+      where.purchaseDate = {
+        ...(from ? { gte: parseDateOnly(from.slice(0, 10), 'from') } : {}),
+        ...(to ? { lte: parseDateOnly(to.slice(0, 10), 'to') } : {}),
       };
     }
 
     const purchases = await prisma.purchase.findMany({
       where,
       include: purchaseInclude,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ purchaseDate: 'desc' }, { createdAt: 'desc' }],
     });
-    res.json({ purchases: purchases.map(serializePurchase) });
+    res.json({ purchases: purchases.map((p) => serializePurchase(p, req.user.role)) });
   })
 );
 
@@ -156,7 +177,7 @@ router.get(
       include: purchaseInclude,
     });
     if (!purchase) throw notFound('Purchase not found');
-    res.json({ purchase: serializePurchase(purchase) });
+    res.json({ purchase: serializePurchase(purchase, req.user.role) });
   })
 );
 
@@ -178,10 +199,15 @@ router.post(
         throw badRequest('Discount cannot exceed subtotal + tax');
       }
 
+      const purchaseDate = req.body.purchaseDate
+        ? parseDateOnly(req.body.purchaseDate, 'purchaseDate')
+        : parseDateOnly(todayDateString(), 'purchaseDate');
+
       return tx.purchase.create({
         data: {
           purchaseNumber: generateDocumentNumber('PO'),
           supplierId: req.body.supplierId,
+          purchaseDate,
           status: PurchaseStatus.DRAFT,
           subtotalAmount: fromScaledInt(subtotalScaled2, 2),
           taxAmount: fromScaledInt(taxScaled2, 2),
@@ -195,7 +221,7 @@ router.post(
       });
     });
 
-    res.status(201).json({ purchase: serializePurchase(purchase) });
+    res.status(201).json({ purchase: serializePurchase(purchase, req.user.role) });
   })
 );
 
@@ -246,6 +272,7 @@ router.patch(
         where: { id: req.params.id },
         data: {
           ...(req.body.supplierId ? { supplierId: req.body.supplierId } : {}),
+          ...(req.body.purchaseDate ? { purchaseDate: parseDateOnly(req.body.purchaseDate, 'purchaseDate') } : {}),
           ...(req.body.notes !== undefined ? { notes: req.body.notes } : {}),
           subtotalAmount: fromScaledInt(subtotalScaled2, 2),
           taxAmount: fromScaledInt(taxScaled2, 2),
@@ -257,7 +284,7 @@ router.patch(
       });
     });
 
-    res.json({ purchase: serializePurchase(purchase) });
+    res.json({ purchase: serializePurchase(purchase, req.user.role) });
   })
 );
 
@@ -300,6 +327,13 @@ router.post(
             updatedById: req.user.id,
           },
         });
+
+        await tx.purchaseItem.update({
+          where: { id: item.id },
+          data: {
+            remainingQty: item.quantity,
+          },
+        });
       }
 
       return tx.purchase.update({
@@ -313,7 +347,7 @@ router.post(
       });
     });
 
-    res.json({ purchase: serializePurchase(purchase) });
+    res.json({ purchase: serializePurchase(purchase, req.user.role) });
   })
 );
 
@@ -342,7 +376,7 @@ router.post(
       });
     });
 
-    res.json({ purchase: serializePurchase(purchase) });
+    res.json({ purchase: serializePurchase(purchase, req.user.role) });
   })
 );
 

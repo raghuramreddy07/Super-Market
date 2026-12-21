@@ -10,6 +10,12 @@ export async function resetTestDatabase() {
   if (!db.name.endsWith('_test')) throw new Error('Refusing to truncate a non-test database');
   await prisma.$executeRawUnsafe(`
     TRUNCATE TABLE
+      notifications,
+      job_executions,
+      sale_item_batch_allocations,
+      sales_return_items,
+      sales_returns,
+      supplier_payments,
       sale_items,
       sales,
       purchase_items,

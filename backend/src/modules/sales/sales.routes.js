@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { allocateStockFefo, restoreAllocationsForSaleItem } from '../../lib/batches.js';
 import { costCents, incomingCost } from '../../lib/cost.js';
 import { customerPhone } from '../../lib/phone.js';
 import { PaymentMethod, Prisma, SaleStatus, UserRole } from '@prisma/client';
@@ -50,6 +51,7 @@ const saleInclude = {
   customer: { select: { id: true, fullName: true, phone: true } },
   cashier: { select: { id: true, fullName: true, role: true } },
   voidedBy: { select: { id: true, fullName: true, role: true } },
+  _count: { select: { returns: true } },
   items: {
     include: {
       product: { select: { id: true, sku: true, name: true, unitOfMeasure: true } },
@@ -65,6 +67,7 @@ function serializeSale(sale, role) {
     customerId: sale.customerId,
     customer: sale.customer,
     status: sale.status,
+    hasReturns: Boolean(sale._count?.returns > 0),
     paymentMethod: sale.paymentMethod,
     subtotalAmount: formatMoney(sale.subtotalAmount),
     taxAmount: formatMoney(sale.taxAmount),
@@ -258,7 +261,7 @@ router.post(
         });
       }
 
-      return tx.sale.create({
+      const createdSale = await tx.sale.create({
         data: {
           checkoutId,
           checkoutHash,
@@ -277,6 +280,23 @@ router.post(
         },
         include: saleInclude,
       });
+
+      // Allocate sold quantities from received purchase batches in FEFO order.
+      for (const createdItem of createdSale.items) {
+        const qtyScaled3 = toScaledInt(createdItem.quantity.toString(), 3);
+        const allocations = await allocateStockFefo(tx, createdItem.productId, qtyScaled3);
+        if (allocations.length > 0) {
+          await tx.saleItemBatchAllocation.createMany({
+            data: allocations.map((alloc) => ({
+              saleItemId: createdItem.id,
+              purchaseItemId: alloc.purchaseItemId,
+              quantity: alloc.quantity,
+            })),
+          });
+        }
+      }
+
+      return createdSale;
     });
 
     res.status(201).json({ sale: serializeSale(sale, req.user.role) });
@@ -297,6 +317,13 @@ router.post(
         throw conflict(`Only COMPLETED sales can be voided (current status: ${locked.status})`);
       }
 
+      const existingReturnsCount = await tx.salesReturn.count({
+        where: { saleId: req.params.id },
+      });
+      if (existingReturnsCount > 0) {
+        throw conflict('Cannot void a sale that already has recorded returns');
+      }
+
       const items = await tx.saleItem.findMany({
         where: { saleId: req.params.id },
       });
@@ -310,6 +337,7 @@ router.post(
         const product = lockedProducts.get(item.productId);
         const currentStockScaled3 = toScaledInt(product.currentStock, 3);
         const restoredQtyScaled3 = toScaledInt(item.quantity.toString(), 3);
+        await restoreAllocationsForSaleItem(tx, item.id, null);
         await tx.product.update({
           where: { id: item.productId },
           data: {

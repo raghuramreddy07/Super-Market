@@ -4,7 +4,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../../lib/asyncHandler.js';
 import { formatMoney, formatQty, hasFractionalPart, toScaledInt } from '../../lib/decimal.js';
-import { badRequest, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { prisma } from '../../lib/prisma.js';
 import { decimalSchema, optionalString, uuidParamSchema, uuidSchema } from '../../lib/schemas.js';
 import { requireAuth, requireRole } from '../../middleware/auth.js';
@@ -112,6 +112,24 @@ router.get(
 );
 
 router.get(
+  '/barcode/:barcode',
+  asyncHandler(async (req, res) => {
+    const code = String(req.params.barcode ?? '').trim();
+    if (!code) {
+      throw badRequest('Barcode cannot be empty');
+    }
+    const product = await prisma.product.findUnique({
+      where: { barcode: code },
+      include: { category: { select: { id: true, name: true } } },
+    });
+    if (!product) {
+      throw notFound(`No product found for barcode "${code}"`);
+    }
+    res.json({ product: serializeProduct(product, req.user.role) });
+  })
+);
+
+router.get(
   '/:id',
   validate({ params: uuidParamSchema }),
   asyncHandler(async (req, res) => {
@@ -135,6 +153,16 @@ router.post(
     }
 
     validateReorderFraction(req.body.allowFractionalQty, req.body.reorderLevel);
+
+    if (req.body.barcode) {
+      const dup = await prisma.product.findUnique({
+        where: { barcode: req.body.barcode },
+        select: { id: true, name: true },
+      });
+      if (dup) {
+        throw conflict(`Barcode "${req.body.barcode}" is already assigned to "${dup.name}"`);
+      }
+    }
 
     const product = await prisma.product.create({
       data: {
@@ -175,6 +203,16 @@ router.patch(
 
     const allowFrac = req.body.allowFractionalQty ?? existing.allowFractionalQty;
     validateReorderFraction(allowFrac, req.body.reorderLevel);
+
+    if (req.body.barcode && req.body.barcode !== existing.barcode) {
+      const dup = await prisma.product.findUnique({
+        where: { barcode: req.body.barcode },
+        select: { id: true, name: true },
+      });
+      if (dup) {
+        throw conflict(`Barcode "${req.body.barcode}" is already assigned to "${dup.name}"`);
+      }
+    }
 
     const product = await prisma.product.update({
       where: { id: req.params.id },

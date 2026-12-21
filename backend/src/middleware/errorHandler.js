@@ -15,10 +15,22 @@ export function errorHandler(err, req, res, _next) {
 
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     if (err.code === 'P2002') {
+      const target = Array.isArray(err.meta?.target)
+        ? err.meta.target.join(',')
+        : String(err.meta?.target ?? '');
+      let message = 'A record with the same unique identifier already exists';
+      let code = 'UNIQUE_VIOLATION';
+      if (target.includes('barcode')) {
+        code = 'DUPLICATE_BARCODE';
+        message = 'A product with this barcode already exists';
+      } else if (target.includes('sku')) {
+        code = 'DUPLICATE_SKU';
+        message = 'A product with this SKU already exists';
+      }
       return res.status(409).json({
         error: {
-          code: 'UNIQUE_VIOLATION',
-          message: 'A record with the same unique identifier already exists',
+          code,
+          message,
           details: err.meta?.target,
         },
       });
