@@ -23,6 +23,7 @@ import {
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useState, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { AiAssistant } from './AiAssistant';
 import { NotificationBell } from './NotificationBell';
 import { Feedback } from './UI';
 const groups = [
@@ -130,6 +131,7 @@ export function AppLayout() {
               year: 'numeric',
             })}
           </span>
+          {user.role === 'MANAGER' && <AiAssistant key={user.id} />}
           {user.role === 'MANAGER' && <NotificationBell />}
           <span className="avatar">
             {user.fullName

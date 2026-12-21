@@ -4,6 +4,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { env } from './config/env.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { aiRouter } from './modules/ai/ai.routes.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { categoriesRouter } from './modules/categories/categories.routes.js';
 import { customersRouter } from './modules/customers/customers.routes.js';
@@ -38,6 +39,7 @@ export function createApp({ oauthVerifier } = {}) {
   });
 
   app.use('/api/auth', createAuthRouter({ oauthVerifier }));
+  app.use('/api/ai', aiRouter);
   app.use('/api/users', usersRouter);
   app.use('/api/categories', categoriesRouter);
   app.use('/api/products', productsRouter);
