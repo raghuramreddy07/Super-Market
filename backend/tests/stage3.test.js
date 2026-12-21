@@ -39,6 +39,55 @@ describe('Stage 3: Google OAuth, 2-Role RBAC & Staff Invitations', () => {
     await prisma.$disconnect();
   });
 
+  it('binds the action and email to OAuth and grants new accounts only staff access', async () => {
+    const identity = { provider: 'google', subject: 'new-sub', email: 'new@example.com', emailVerified: true, name: 'New Staff' };
+    const app = createStubOAuthApp({ current: identity });
+    const start = (body) => request(app).post('/api/auth/google').send(body);
+    async function finish(intent, email = identity.email) {
+      const response = await start({ email, intent }).expect(200);
+      const url = new URL(response.body.url);
+      assert.equal(url.searchParams.get('login_hint'), email.toLowerCase());
+      assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+      return request(app).get('/api/auth/google/callback')
+        .set('Cookie', response.headers['set-cookie'])
+        .query({ code: 'test', state: url.searchParams.get('state'), intent: 'signup', role: 'MANAGER' })
+        .expect(302);
+    }
+
+    await start({ email: identity.email, intent: 'signup', role: 'MANAGER' }).expect(400);
+    await start({ email: 'invalid', intent: 'signup' }).expect(400);
+    assert.match((await finish('signin')).headers.location, /INVITE_NOT_FOUND/);
+    assert.match((await finish('signup', 'other@example.com')).headers.location, /EMAIL_MISMATCH/);
+    identity.emailVerified = false;
+    assert.match((await finish('signup')).headers.location, /EMAIL_NOT_VERIFIED/);
+    assert.equal(await prisma.user.count(), 0);
+
+    identity.emailVerified = true;
+    const responses = await Promise.all([finish('signup', 'NEW@example.com'), finish('signup')]);
+    for (const response of [...responses, await finish('signin')]) {
+      const cookies = response.headers['set-cookie'];
+      const me = await request(app).get('/api/auth/me').set('Cookie', cookies).expect(200);
+      assert.equal(me.body.user.role, 'STAFF');
+      assert.equal(me.body.user.fullName, 'New Staff');
+      await request(app).post('/api/ai/chat').set('Cookie', cookies).send({ message: 'Hi' }).expect(403);
+      await request(app).patch('/api/users/' + me.body.user.id + '/role')
+        .set('Cookie', cookies).send({ role: 'MANAGER' }).expect(403);
+    }
+    assert.equal(await prisma.user.count(), 1);
+    identity.subject = 'different-sub';
+    assert.match((await finish('signup')).headers.location, /OAUTH_SUBJECT_MISMATCH/);
+    await prisma.user.update({ where: { email: identity.email }, data: { isActive: false } });
+    assert.match((await finish('signup')).headers.location, /ACCOUNT_INACTIVE/);
+
+    const owner = await createTestUser();
+    identity.email = owner.email;
+    identity.subject = owner.oauthSubject;
+    const login = await finish('signup');
+    const me = await request(app).get('/api/auth/me').set('Cookie', login.headers['set-cookie']).expect(200);
+    assert.equal(me.body.user.id, owner.id);
+    assert.equal(me.body.user.role, 'MANAGER');
+  });
+
   it('renews only the expired, unclaimed original manager from the CLI', async () => {
     const bootstrap = (...args) => spawnSync(process.execPath, ['prisma/bootstrapManager.js', ...args],
       { encoding: 'utf8' });
@@ -77,7 +126,7 @@ describe('Stage 3: Google OAuth, 2-Role RBAC & Staff Invitations', () => {
       inviteAcceptedAt: null,
     });
 
-    // 1. Uninvited Google account cannot sign in or self-register
+    // 1. Uninvited Google account cannot register via the legacy sign-in URL
     const uninvitedRes = await runGoogleOAuthFlow(app, identityRef, {
       provider: 'google',
       subject: 'google-stranger',

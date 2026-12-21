@@ -6,11 +6,19 @@ Plain JavaScript full-stack inventory and POS management system for a single sup
 
 - **`backend/`**: Node.js + Express REST API (ESM JavaScript)
   - **ORM & DB**: Prisma 6 + PostgreSQL (10 MVP tables: `users`, `categories`, `products`, `suppliers`, `customers`, `purchases`, `purchase_items`, `sales`, `sale_items`, `stock_adjustments`)
-  - **Authentication**: Google OAuth 2.0 / OIDC (Authorization Code + PKCE + `state` + `nonce` via `jose`) with verified email matching against pre-registered accounts in `users`, bound `(oauth_provider, oauth_subject)`, and HTTP-only JWT session cookies
+  - **Authentication**: Google OAuth 2.0 / OIDC (Authorization Code + PKCE + `state` + `nonce` via `jose`) with verified Google sign-in and staff self-registration, bound `(oauth_provider, oauth_subject)`, and HTTP-only JWT session cookies
   - **Concurrency & Data Integrity**: Deterministic sorted `SELECT ... FOR UPDATE` row locking inside Prisma `$transaction` blocks, exact BigInt scaled decimal arithmetic (`DECIMAL(12,2)` money, `DECIMAL(12,3)` quantities), PostgreSQL `CHECK (current_stock >= 0)` constraints, and immutable price/cost snapshots on `purchase_items` and `sale_items`
 - **`frontend/`**: React 19 + Vite (plain `.jsx`) SPA proxying `/api` to the backend
 
 ## Roles & Permissions
+
+Sign in with Google opens an existing account. Sign up with Google creates an active
+`STAFF` account for any new verified Google user who can access the OAuth app. This
+grants the staff permissions below immediately, without manager approval. Bootstrap
+the owner before opening a fresh installation to users. Existing accounts keep their
+roles and invitation, deactivation and Google identity checks apply to both actions.
+The entered email must match Google's verified email. Both actions use the same
+callback and credentials. Keep Google and JWT secrets on the backend only.
 
 Only two roles exist in the database (`MANAGER` and `STAFF`), enforced server-side on every request:
 
@@ -53,7 +61,7 @@ frontend/.env.local before starting Vite. Keep production databases out of local
    npx prisma generate
    npm run prisma:seed
    ```
-4. **Register the first `MANAGER` (required before any login)**:
+4. **Register the first `MANAGER` before opening registration on a new installation**:
    ```bash
    cd backend
    npm run bootstrap:manager -- manager@gmail.com "Store Manager"

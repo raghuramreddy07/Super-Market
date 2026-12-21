@@ -15,7 +15,7 @@ export function createPkceChallenge() {
   return { codeVerifier, codeChallenge, state, nonce };
 }
 
-export function buildGoogleAuthUrl({ state, nonce, codeChallenge }) {
+export function buildGoogleAuthUrl({ state, nonce, codeChallenge, email }) {
   if (!isGoogleOAuthConfigured()) {
     throw new AppError(
       503,
@@ -34,7 +34,7 @@ export function buildGoogleAuthUrl({ state, nonce, codeChallenge }) {
     nonce,
     code_challenge: codeChallenge,
     code_challenge_method: 'S256',
-    prompt: 'select_account',
+    ...(email ? { login_hint: email } : { prompt: 'select_account' }),
   });
 
   return `${GOOGLE_AUTH_ENDPOINT}?${params.toString()}`;

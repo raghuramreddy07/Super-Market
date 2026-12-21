@@ -1,4 +1,5 @@
-import { Prisma } from '@prisma/client';
+import { z } from 'zod';
+import { Prisma, UserRole } from '@prisma/client';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { env, isGoogleOAuthConfigured } from '../../config/env.js';
@@ -27,12 +28,24 @@ function redirectWithAuthError(res, code) {
   return res.redirect(url.toString());
 }
 
-export async function authenticateGoogleIdentity({ provider, subject, email, emailVerified }) {
+const googleStart = z.object({
+  email: z.string().trim().email().max(255).toLowerCase(),
+  intent: z.enum(['signin', 'signup']),
+}).strict();
+
+const sessionFields = { id: true, fullName: true, email: true, role: true, isActive: true };
+
+export async function authenticateGoogleIdentity(identity, { intent = 'signin', email: expectedEmail } = {}) {
+  const { provider, subject, email, emailVerified, name } = identity;
   if (!emailVerified) {
     throw new AppError(403, 'EMAIL_NOT_VERIFIED', 'Google account email is not verified');
   }
 
   const normalizedEmail = email.trim().toLowerCase();
+
+  if (expectedEmail && normalizedEmail !== expectedEmail) {
+    throw new AppError(403, 'EMAIL_MISMATCH', 'Choose the Google account matching your email.');
+  }
 
   return prisma.$transaction(async (tx) => {
     const [user] = await tx.$queryRaw(
@@ -53,19 +66,33 @@ export async function authenticateGoogleIdentity({ provider, subject, email, ema
       `
     );
 
+    const now = new Date();
+    if (!user && intent === 'signup') {
+      return tx.user.create({
+        data: {
+          fullName: (name?.trim() || normalizedEmail.split('@')[0]).slice(0, 120),
+          email: normalizedEmail,
+          role: UserRole.STAFF,
+          oauthProvider: provider,
+          oauthSubject: subject,
+          inviteAcceptedAt: now,
+          lastLoginAt: now,
+        },
+        select: sessionFields,
+      });
+    }
+
     if (!user) {
       throw new AppError(
         403,
         'INVITE_NOT_FOUND',
-        'No staff or manager account exists for this Google email. Ask a manager to invite you.'
+        'No account found. Sign up with Google first.'
       );
     }
 
     if (!user.isActive) {
       throw new AppError(403, 'ACCOUNT_INACTIVE', 'Your account has been deactivated.');
     }
-
-    const now = new Date();
 
     if (!user.inviteAcceptedAt) {
       if (user.inviteExpiresAt && new Date(user.inviteExpiresAt) <= now) {
@@ -84,7 +111,7 @@ export async function authenticateGoogleIdentity({ provider, subject, email, ema
           inviteAcceptedAt: now,
           lastLoginAt: now,
         },
-        select: { id: true, fullName: true, email: true, role: true, isActive: true },
+        select: sessionFields,
       });
     }
 
@@ -99,8 +126,12 @@ export async function authenticateGoogleIdentity({ provider, subject, email, ema
     return tx.user.update({
       where: { id: user.id },
       data: { lastLoginAt: now },
-      select: { id: true, fullName: true, email: true, role: true, isActive: true },
+      select: sessionFields,
     });
+  }).catch((err) => {
+    // A simultaneous registration may have claimed the email. Recheck the binding once.
+    if (intent === 'signup' && err.code === 'P2002') return authenticateGoogleIdentity(identity);
+    throw err;
   });
 }
 
@@ -114,20 +145,25 @@ export function createAuthRouter({ oauthVerifier = exchangeAndVerifyGoogleCode }
     legacyHeaders: false,
   });
 
-  router.get('/google', authLimiter, (req, res, next) => {
-    try {
-      const { codeVerifier, codeChallenge, state, nonce } = createPkceChallenge();
-      const authUrl = buildGoogleAuthUrl({ state, nonce, codeChallenge });
-      const txToken = signOAuthTxToken({ state, nonce, codeVerifier });
+  function startGoogle(res, { intent, email }) {
+    const { codeVerifier, codeChallenge, state, nonce } = createPkceChallenge();
+    const url = buildGoogleAuthUrl({ state, nonce, codeChallenge, email });
+    const token = signOAuthTxToken({ state, nonce, codeVerifier, intent, email });
+    res.cookie(OAUTH_TX_COOKIE_NAME, token, getOAuthTxCookieOptions());
+    return url;
+  }
 
-      res.cookie(OAUTH_TX_COOKIE_NAME, txToken, getOAuthTxCookieOptions());
-      return res.redirect(authUrl);
-    } catch (err) {
-      if (err instanceof AppError && err.code === 'OAUTH_NOT_CONFIGURED') {
-        return redirectWithAuthError(res, err.code);
-      }
-      return next(err);
-    }
+  // Preserve existing sign-in links. Registration requires an explicit POST.
+  router.get('/google', authLimiter, (_req, res) => {
+    if (!isGoogleOAuthConfigured()) return redirectWithAuthError(res, 'OAUTH_NOT_CONFIGURED');
+    return res.redirect(startGoogle(res, { intent: 'signin' }));
+  });
+
+  router.post('/google', authLimiter, (req, res) => {
+    const input = googleStart.safeParse(req.body);
+    if (!input.success) throw new AppError(400, 'INVALID_LOGIN', 'Enter a valid Google email address.');
+    res.set('Cache-Control', 'no-store');
+    return res.json({ url: startGoogle(res, input.data) });
   });
 
   router.get(
@@ -166,7 +202,7 @@ export function createAuthRouter({ oauthVerifier = exchangeAndVerifyGoogleCode }
           expectedNonce: txPayload.nonce,
         });
 
-        const user = await authenticateGoogleIdentity(identity);
+        const user = await authenticateGoogleIdentity(identity, txPayload);
         const token = signAuthToken(user);
         res.cookie(AUTH_COOKIE_NAME, token, getAuthCookieOptions());
 

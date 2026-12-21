@@ -520,6 +520,25 @@ body:has(dialog[open]) {
   margin-bottom: 36px;
   color: var(--primary);
 }
+.login-card p {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+.login-card label {
+  text-align: left;
+  gap: 8px;
+}
+.login-card input {
+  min-height: 44px;
+  font-size: 1rem;
+}
+.login-signup {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  display: grid;
+  gap: 12px;
+}
 .login-card .btn {
   min-height: 48px;
 }
