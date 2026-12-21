@@ -173,3 +173,78 @@ test('Kolkata business day uses a half-open timestamp range and date-only expiry
   assert.equal(past.purchase.status, 'RECEIVED');
   assert.equal(past.remainingQty.gt, 0);
 });
+
+test('invoice lines use configured rupees, local time and only public fields', async (t) => {
+  const { send, requests, stub } = chatHarness(t, [[call('getTodaysInvoices', { view: 'items', saleNumber: 'A' })]]);
+  const code = env.CURRENCY_CODE;
+  t.after(() => { env.CURRENCY_CODE = code; });
+  env.CURRENCY_CODE = 'INR';
+  const sale = { saleNumber: 'A', completedAt: new Date('2026-12-21T05:00Z'), totalAmount: 9, status: 'COMPLETED' };
+  const query = t.mock.fn(async () => [{
+    sale, product: { name: 'Rice', unitOfMeasure: 'kg' }, quantity: '0.5', unitPrice: 20, lineTotal: 9,
+  }]);
+  stub(prisma.saleItem, 'findMany', query);
+  await send().expect(200);
+  const [{ where, select }] = query.mock.calls[0].arguments;
+  assert.equal(where.sale.saleNumber, 'A');
+  assert.equal(where.sale.status, 'COMPLETED');
+  assert.deepEqual(select.sale.select, { saleNumber: true, completedAt: true, totalAmount: true, status: true });
+  assert.deepEqual(JSON.parse(requests[1].messages.at(-1).content).rows, [{
+    saleNumber: 'A', time: '10:30 AM', totalAmount: '₹9.00', status: 'COMPLETED',
+    name: 'Rice', unitOfMeasure: 'kg', quantity: '0.500', unitPrice: '₹20.00', lineTotal: '₹9.00',
+  }]);
+});
+
+test('quantity spans all lines and separates units', async (t) => {
+  const { send, requests, stub } = chatHarness(t, [[call('getTodaysInvoices', { view: 'quantity' })]]);
+  stub(prisma.saleItem, 'findMany', async () => [
+    ...Array(21).fill({ quantity: '0.125', product: { unitOfMeasure: 'kg' } }),
+    { quantity: 3, product: { unitOfMeasure: 'pack' } },
+  ]);
+  await send().expect(200);
+  assert.deepEqual(JSON.parse(requests[1].messages.at(-1).content).totals, [
+    { unit: 'kg', quantity: '2.625' }, { unit: 'pack', quantity: '3.000' },
+  ]);
+});
+
+test('invoice pagination keeps full-day totals and avoids private fields', async (t) => {
+  const { send, requests, stub } = chatHarness(t, [[call('getTodaysInvoices', { page: 2 })]]);
+  const query = t.mock.fn(async () => Array.from({ length: 21 }, (_, index) => ({
+    saleNumber: String(index), completedAt: new Date(), totalAmount: 1, status: 'COMPLETED',
+  })));
+  stub(prisma.sale, 'findMany', query);
+  stub(prisma.sale, 'aggregate', async () => ({ _count: 41, _sum: { totalAmount: 41 } }));
+  await send().expect(200);
+  const [{ skip, take, select }] = query.mock.calls[0].arguments;
+  assert.equal(skip, 20);
+  assert.equal(take, 21);
+  assert.deepEqual(select, { saleNumber: true, completedAt: true, totalAmount: true, status: true });
+  const report = JSON.parse(requests[1].messages.at(-1).content);
+  assert.equal(report.rows.length, 20);
+  assert.equal(report.truncated, true);
+  assert.equal(report.completedBills, 41);
+  assert.equal(report.grossRevenue, '41.00');
+});
+
+test('stock and expiry distinguish zero stock from remaining batch quantities', async (t) => {
+  const { send, requests, stub } = chatHarness(t, [[
+    call('getLowStockProducts', { outOfStockOnly: true }), call('getExpiringProducts', { period: 'today' }),
+  ]]);
+  const product = { name: 'Milk', sku: 'M', unitOfMeasure: 'pack' };
+  const stock = t.mock.fn(async () => [{ name: 'Eggs', currentStock: 0, reorderLevel: 0 }]);
+  stub(prisma.product, 'findMany', stock);
+  stub(prisma.purchaseItem, 'findMany', async ({ where }) => [
+    { product, expiryDate: where.expiryDate.equals, remainingQty: 2 },
+    { product, expiryDate: where.expiryDate.equals, remainingQty: 5 },
+  ]);
+  await send().expect(200);
+  const [low, expiry] = requests[1].messages.slice(-2).map((m) => JSON.parse(m.content));
+  assert.deepEqual(stock.mock.calls[0].arguments[0].where.currentStock, { lte: 0 });
+  assert.equal(low.rows[0].status, 'Out of Stock');
+  assert.deepEqual(expiry.rows.map((r) => r.remainingQty), [2, 5]);
+  for (const row of expiry.rows) {
+    assert.equal(row.status, 'Expires Today');
+    assert.equal(row.daysRemaining, 0);
+    assert.ok(row.displayLine.includes(row.expiryDate));
+  }
+});
