@@ -17,6 +17,7 @@ export function AuthProvider({ children }) {
       const data = await apiRequest('/auth/me');
       setUser(data.user);
       if (data.config) setConfig(data.config);
+      return true;
     } catch {
       setUser(null);
       try {

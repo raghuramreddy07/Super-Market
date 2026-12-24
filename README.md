@@ -6,19 +6,39 @@ Plain JavaScript full-stack inventory and POS management system for a single sup
 
 - **`backend/`**: Node.js + Express REST API (ESM JavaScript)
   - **ORM & DB**: Prisma 6 + PostgreSQL (10 MVP tables: `users`, `categories`, `products`, `suppliers`, `customers`, `purchases`, `purchase_items`, `sales`, `sale_items`, `stock_adjustments`)
-  - **Authentication**: Google OAuth 2.0 / OIDC (Authorization Code + PKCE + `state` + `nonce` via `jose`) with verified Google sign-in and staff self-registration, bound `(oauth_provider, oauth_subject)`, and HTTP-only JWT session cookies
+  - **Authentication**: Supabase email OTP and Google OAuth 2.0 / OIDC (Authorization Code + PKCE + `state` + `nonce` via `jose`) with verified Google sign-in and staff self-registration, bound `(oauth_provider, oauth_subject)`, and HTTP-only JWT session cookies
   - **Concurrency & Data Integrity**: Deterministic sorted `SELECT ... FOR UPDATE` row locking inside Prisma `$transaction` blocks, exact BigInt scaled decimal arithmetic (`DECIMAL(12,2)` money, `DECIMAL(12,3)` quantities), PostgreSQL `CHECK (current_stock >= 0)` constraints, and immutable price/cost snapshots on `purchase_items` and `sale_items`
 - **`frontend/`**: React 19 + Vite (plain `.jsx`) SPA proxying `/api` to the backend
 
 ## Roles & Permissions
 
-Sign in with Google opens an existing account. Sign up with Google creates an active
-`STAFF` account for any new verified Google user who can access the OAuth app. This
-grants the staff permissions below immediately, without manager approval. Bootstrap
-the owner before opening a fresh installation to users. Existing accounts keep their
-roles and invitation, deactivation and Google identity checks apply to both actions.
-The entered email must match Google's verified email. Both actions use the same
-callback and credentials. Keep Google and JWT secrets on the backend only.
+Google and email codes both sign in a verified address or create an active
+`STAFF` account. Public users can read and modify real store data under the
+permissions below. Use a separate database for a public demo. Bootstrap the
+owner before opening a fresh installation. Existing users retain their roles.
+Email codes never replace a linked Google identity.
+
+Managers invite a specific email through Team. Share the login URL directly.
+Changing STAFF to MANAGER issues a pending invitation and pauses access until
+the next verified login. Renew expired invitations through Team. Manager
+sessions issued before this release require a fresh sign-in. No Neon migration
+or seed is required for installations already on the current schema.
+
+### Email verification on Render
+
+1. Use a dedicated Supabase Auth project with email signups and email confirmation
+   enabled. Set the Magic Link template to include `{{ .Token }}` instead of a link.
+   Configure a six-digit OTP, short expiry and provider rate limits. Configure custom
+   SMTP with a verified sender for public delivery. See [email OTP](https://supabase.com/docs/guides/auth/auth-email-passwordless)
+   and [SMTP](https://supabase.com/docs/guides/auth/auth-smtp).
+2. Set `SUPABASE_URL` (HTTPS project origin) and `SUPABASE_PUBLISHABLE_KEY` on
+   Render only. Keep the existing Neon URL, JWT secret and Google credentials.
+   No service role key or email callback URL is needed. Missing OTP configuration
+   leaves Google available.
+3. Deploy backend first, then frontend using the proxy settings below. Test both
+   methods with the same address and check /api/auth/me for the same user ID.
+   Check a manager invitation and verify STAFF gets HTTP 403 on /api/users and
+   POST /api/ai/chat. Never run database tests against production.
 
 Only two roles exist in the database (`MANAGER` and `STAFF`), enforced server-side on every request:
 
@@ -66,7 +86,7 @@ frontend/.env.local before starting Vite. Keep production databases out of local
    cd backend
    npm run bootstrap:manager -- manager@gmail.com "Store Manager"
    ```
-   Setup requires an empty users table. Replace the example with the owner’s verified Google email. The owner signs in with that account and can then add staff or managers. Share the login URL directly. The app sends no email. Users cannot change their own role or status.
+   Setup requires an empty users table. Replace the example with the owner’s verified Google email. The owner signs in with that account and can then add staff or managers. Share the login URL directly. Invitations do not automatically send email. Users cannot change their own role or status.
 
    If the first setup expires before sign-in (default seven days), a trusted operator with database access can run `npm run bootstrap:manager -- --renew manager@gmail.com` from `backend` using the original email. Renewal requires a single active, expired, unclaimed manager account and preserves its identity.
 5. Start the API and React dev servers:

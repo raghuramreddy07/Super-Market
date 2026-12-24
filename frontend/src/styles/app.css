@@ -506,42 +506,53 @@ body:has(dialog[open]) {
   padding-top: 21px;
 }
 .login-page {
-  background: #102a23;
-  background-image: radial-gradient(#ffffff13 1px, transparent 1px);
-  background-size: 22px 22px;
+  background: white;
+  min-height: 100dvh;
 }
-.login-card {
-  padding: 36px;
-  gap: 24px;
+.login-page .login-card {
+  max-width: 352px;
+  padding: 0;
+  gap: 14px;
   text-align: center;
+  overflow-wrap: anywhere;
 }
 .login-card .brand {
   justify-content: center;
-  margin-bottom: 36px;
+  margin-bottom: 22px;
   color: var(--primary);
 }
-.login-card p {
-  margin: 6px 0 0;
-  color: var(--text-muted);
-  font-size: 0.9rem;
-}
-.login-card label {
-  text-align: left;
-  gap: 8px;
-}
-.login-card input {
-  min-height: 44px;
-  font-size: 1rem;
-}
-.login-signup {
-  border-top: 1px solid var(--border);
-  padding-top: 14px;
-  display: grid;
-  gap: 12px;
-}
-.login-card .btn {
+.login-card input, .login-card .btn {
+  width: 100%;
   min-height: 48px;
+  font-size: 1rem;
+  border-radius: 10px;
 }
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 8px 0;
+  color: var(--text-muted);
+  font-size: .875rem;
+}
+.login-divider::before, .login-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+.login-google {
+  margin: auto;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: white;
+  cursor: pointer;
+}
+.login-google:hover { background: #f5f8f7; border-color: #9daea7; }
+.login-google:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
 @media (min-width: 961px) {
   .compact {
     grid-template-columns: 74px minmax(0, 1fr);

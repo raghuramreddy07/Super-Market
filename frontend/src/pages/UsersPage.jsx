@@ -45,7 +45,7 @@ export function UsersPage() {
       });
       setForm({ fullName: '', email: '', role: 'STAFF' });
       notify(
-        `Invited ${data.user.fullName} (${data.user.email}) as ${data.user.role}. They can now sign in with Google.`,
+        `Invited ${data.user.fullName} (${data.user.email}) as ${data.user.role}. They can now sign in with email or Google.`,
       );
       toggle(false);
       await loadUsers();
@@ -73,7 +73,7 @@ export function UsersPage() {
   }
 
   async function changeRole(target, role) {
-    if (!(await confirm(`Change ${target.email} to ${role}?`))) return;
+    if (!(await confirm(role === "MANAGER" ? `Invite ${target.email} as manager? Access pauses until they sign in again.` : `Change ${target.email} to ${role}?`))) return;
     setError('');
 
     working(true);
@@ -112,8 +112,8 @@ export function UsersPage() {
     <div className="stack">
       <div className="page-header">
         <div>
-          <h2>Staff &amp; Google Invitations</h2>
-          <p>Add a verified Google email and assign access. Managers can change other users’ roles.</p>
+          <h2>Team &amp; Invitations</h2>
+          <p>Manager access requires signing in again before the invitation expires.</p>
         </div>
         <AddButton
           onClick={() => {
@@ -146,7 +146,7 @@ export function UsersPage() {
                   />
                 </label>
                 <label>
-                  Google Email
+                  Email
                   <input
                     type="email"
                     required
@@ -181,7 +181,7 @@ export function UsersPage() {
           rows={users}
           columns={[
             ['Name', (u) => u.fullName],
-            ['Google email', (u) => u.email],
+            ['Email', (u) => u.email],
             ['Role', (u) => u.role],
             ['Status', (u) => u.inviteStatus],
             ['Expiry / Last login', (u) => u.lastLoginAt || u.inviteExpiresAt],

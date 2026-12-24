@@ -56,14 +56,14 @@ describe('Stage 3: Google OAuth, 2-Role RBAC & Staff Invitations', () => {
 
     await start({ email: identity.email, intent: 'signup', role: 'MANAGER' }).expect(400);
     await start({ email: 'invalid', intent: 'signup' }).expect(400);
-    assert.match((await finish('signin')).headers.location, /INVITE_NOT_FOUND/);
+
     assert.match((await finish('signup', 'other@example.com')).headers.location, /EMAIL_MISMATCH/);
     identity.emailVerified = false;
     assert.match((await finish('signup')).headers.location, /EMAIL_NOT_VERIFIED/);
     assert.equal(await prisma.user.count(), 0);
 
     identity.emailVerified = true;
-    const responses = await Promise.all([finish('signup', 'NEW@example.com'), finish('signup')]);
+    const responses = await Promise.all([finish('signin', 'NEW@example.com'), finish('signup')]);
     for (const response of [...responses, await finish('signin')]) {
       const cookies = response.headers['set-cookie'];
       const me = await request(app).get('/api/auth/me').set('Cookie', cookies).expect(200);
@@ -86,6 +86,43 @@ describe('Stage 3: Google OAuth, 2-Role RBAC & Staff Invitations', () => {
     const me = await request(app).get('/api/auth/me').set('Cookie', login.headers['set-cookie']).expect(200);
     assert.equal(me.body.user.id, owner.id);
     assert.equal(me.body.user.role, 'MANAGER');
+  });
+
+  it('verifies OTP before creating staff, preserves bindings and requires fresh manager acceptance', async (t) => {
+    const { env } = await import('../src/config/env.js');
+    const previous = { ...env };
+    t.after(() => Object.assign(env, previous));
+    env.SUPABASE_URL = 'https://example.invalid';
+    env.SUPABASE_PUBLISHABLE_KEY = 'test';
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      const { email, token } = JSON.parse(options.body);
+      if (url.pathname === '/auth/v1/otp') return Response.json({});
+      assert.equal(url.pathname, '/auth/v1/verify');
+      if (token !== '123456') return new Response(null, { status: 403 });
+      return Response.json({ access_token: 'private', user: { email, email_confirmed_at: 'confirmed' } });
+    });
+    const email = 'New@example.com';
+    const ref = {};
+    const app = createStubOAuthApp(ref);
+    const verify = (token = '123456') => request(app).post('/api/auth/email/verify').send({ email, token });
+    await request(app).post('/api/auth/email').send({ email, role: 'MANAGER' }).expect(400);
+    await request(app).post('/api/auth/email').send({ email }).expect(200);
+    await verify('654321').expect(401);
+    assert.equal(await prisma.user.count(), 0);
+    const me = (response) => request(app).get('/api/auth/me').set('Cookie', response.headers['set-cookie']);
+    const first = await verify().expect(200);
+    const staff = (await me(first).expect(200)).body.user;
+    assert.equal(staff.role, 'STAFF');
+    const google = { email, provider: 'google', subject: 'bound', emailVerified: true };
+    assert.equal((await me(await runGoogleOAuthFlow(app, ref, google))).body.user.id, staff.id);
+    assert.equal((await me(await verify())).body.user.id, staff.id);
+    const manager = await createTestUser();
+    await request(app).patch('/api/users/' + staff.id + '/role')
+      .set('Authorization', authHeaderFor(manager)).send({ role: 'MANAGER' }).expect(200);
+    await me(first).expect(401);
+    for (let i = 0; i < 2; i++) assert.equal((await me(await verify())).body.user.role, 'MANAGER');
+    await me(first).expect(401);
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: staff.id } })).oauthSubject, 'bound');
   });
 
   it('renews only the expired, unclaimed original manager from the CLI', async () => {
@@ -113,7 +150,7 @@ describe('Stage 3: Google OAuth, 2-Role RBAC & Staff Invitations', () => {
     assert.equal(bootstrap('--renew', email).status, 1);
   });
 
-  it('rejects uninvited, unverified, expired, subject-mismatched, and deactivated Google accounts', async () => {
+  it('registers strangers and rejects unverified, expired, subject-mismatched, and deactivated Google accounts', async () => {
     const identityRef = { current: null };
     const app = createStubOAuthApp(identityRef);
 
@@ -126,7 +163,7 @@ describe('Stage 3: Google OAuth, 2-Role RBAC & Staff Invitations', () => {
       inviteAcceptedAt: null,
     });
 
-    // 1. Uninvited Google account cannot register via the legacy sign-in URL
+    // 1. Uninvited Google account registers via the legacy sign-in URL
     const uninvitedRes = await runGoogleOAuthFlow(app, identityRef, {
       provider: 'google',
       subject: 'google-stranger',
@@ -134,8 +171,8 @@ describe('Stage 3: Google OAuth, 2-Role RBAC & Staff Invitations', () => {
       emailVerified: true,
     });
     assert.equal(uninvitedRes.status, 302);
-    assert.match(uninvitedRes.headers.location, /authError=INVITE_NOT_FOUND/);
-    assert.equal(await prisma.user.count(), 1);
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { email: "stranger@gmail.com" } })).role, "STAFF");
+    assert.equal(await prisma.user.count(), 2);
 
     // 2. Unverified Google email is rejected
     const unverifiedRes = await runGoogleOAuthFlow(app, identityRef, {
@@ -170,12 +207,12 @@ describe('Stage 3: Google OAuth, 2-Role RBAC & Staff Invitations', () => {
     });
     assert.match(hijackRes.headers.location, /authError=OAUTH_SUBJECT_MISMATCH/);
 
-    // 5. Expired staff invite is rejected until manager renews it
+    // 5. Expired manager invite is rejected until manager renews it
     const expiredStaff = await prisma.user.create({
       data: {
         fullName: 'Expired Staff',
         email: 'staff@store.com',
-        role: UserRole.STAFF,
+        role: UserRole.MANAGER,
         invitedById: manager.id,
         invitedAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
         inviteExpiresAt: new Date(Date.now() - 60 * 1000),
@@ -237,7 +274,7 @@ describe('Stage 3: Google OAuth, 2-Role RBAC & Staff Invitations', () => {
     await setRole(managerAuth, manager.id, 'STAFF').expect(400);
     await setRole(managerAuth, staff.id, 'ADMIN').expect(400);
     await setRole(managerAuth, staff.id, 'MANAGER').expect(200);
-    await request(app).get('/api/users').set('Authorization', staffAuth).expect(200);
+    await request(app).get('/api/users').set('Authorization', staffAuth).expect(401);
     await setRole(managerAuth, staff.id, 'STAFF').expect(200);
     await request(app).get('/api/users').set('Authorization', staffAuth).expect(403);
 

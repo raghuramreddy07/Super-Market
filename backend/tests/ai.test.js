@@ -16,7 +16,7 @@ test('manager chat uses session authorization and returns only safe results', as
   const original = prisma.user.findUnique;
   t.after(() => { prisma.user.findUnique = original; });
   prisma.user.findUnique = async ({ where }) => ({
-    id: where.id, role: where.id, isActive: true,
+    id: where.id, role: where.id, inviteAcceptedAt: new Date(1), isActive: true,
   });
   let status = 200;
   const provider = t.mock.method(globalThis, 'fetch', async () => Response.json(
@@ -27,7 +27,7 @@ test('manager chat uses session authorization and returns only safe results', as
   ));
   function chat(role) {
     const post = request(app).post('/api/ai/chat');
-    if (role) post.set('Cookie', AUTH_COOKIE_NAME + '=' + signAuthToken({ id: role }));
+    if (role) post.set('Cookie', AUTH_COOKIE_NAME + '=' + signAuthToken({ inviteAcceptedAt: new Date(1), id: role }));
     return post;
   }
   const body = { message: 'Hi', history: [{ message: 'First', reply: 'Answer' }] };
@@ -77,7 +77,7 @@ function chatHarness(t, batches) {
     t.after(() => { model[method] = original; });
     model[method] = fn;
   }
-  stub(prisma.user, 'findUnique', async () => ({ id: 'manager', role: 'MANAGER', isActive: true }));
+  stub(prisma.user, 'findUnique', async () => ({ id: 'manager', role: 'MANAGER', inviteAcceptedAt: new Date(1), isActive: true }));
   t.mock.method(globalThis, 'fetch', async (_, options) => {
     requests.push(JSON.parse(options.body));
     const calls = batches.shift();
@@ -87,7 +87,7 @@ function chatHarness(t, batches) {
   });
   function send() {
     return request(app).post('/api/ai/chat')
-      .set('Authorization', 'Bearer ' + signAuthToken({ id: 'manager' }))
+      .set('Authorization', 'Bearer ' + signAuthToken({ inviteAcceptedAt: new Date(1), id: 'manager' }))
       .send({ message: 'Show reports' });
   }
   return { send, requests, stub };
