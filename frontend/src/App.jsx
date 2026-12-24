@@ -1,3 +1,4 @@
+import { StockPage } from './pages/StockPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './components/AppLayout.jsx';
@@ -57,6 +58,8 @@ export function App() {
             <Route path="/sales" element={<SalesHistoryPage />} />
             <Route path="/returns" element={<ReturnsPage />} />
             <Route path="/products" element={<ProductsPage />} />
+            <Route path="/inventory" element={<StockPage key="inventory" />} />
+            <Route path="/movements" element={<StockPage key="movements" history />} />
             <Route path="/purchases" element={<PurchasesPage />} />
             <Route path="/expiry" element={<ExpiryPage />} />
             <Route path="/adjustments" element={<AdjustmentsPage />} />

@@ -112,7 +112,7 @@ export function UsersPage() {
     <div className="stack">
       <div className="page-header">
         <div>
-          <h2>Team &amp; Invitations</h2>
+          <h2>Team &amp; invitations</h2>
           <p>Manager access requires signing in again before the invitation expires.</p>
         </div>
         <AddButton

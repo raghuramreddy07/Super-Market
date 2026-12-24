@@ -14,8 +14,10 @@ import {
   Shapes,
   Contact,
   PanelLeft,
+  ArrowLeftRight,
+  Warehouse,
+  ChevronDown,
   CalendarDays,
-  Store,
   Menu,
   WalletCards,
   X,
@@ -29,13 +31,15 @@ import { Feedback } from './UI';
 const groups = [
   [
     'Workspace',
-    ['dashboard', 'Dashboard', LayoutDashboard],
-    ['pos', 'POS checkout', ShoppingCart],
+    ['dashboard', 'Overview', LayoutDashboard],
+    ['pos', 'POS / Billing', ShoppingCart],
     ['sales', 'Sales history', Receipt],
     ['returns', 'Returns & refunds', RotateCcw],
   ],
   [
-    'Inventory',
+    'Stock',
+    ['inventory', 'Inventory', Warehouse],
+    ['movements', 'Stock movements', ArrowLeftRight],
     ['products', 'Products', Package],
     ['categories', 'Categories', Shapes],
     ['purchases', 'Purchases', ClipboardList],
@@ -45,7 +49,7 @@ const groups = [
   ['Directory', ['suppliers', 'Suppliers', Truck], ['customers', 'Customers', Contact]],
   [
     'Management',
-    ['payments', 'Outstanding payments', WalletCards],
+    ['payments', 'Supplier balances', WalletCards],
     ['reports', 'Reports', BarChart3],
     ['users', 'Users & invites', Users],
   ],
@@ -53,8 +57,7 @@ const groups = [
 export function Brand() {
   return (
     <div className="brand">
-      <Store size={32} />
-      <strong>FreshLedger</strong>
+      <img src="/inventiq.png" alt="Inventiq — Inventory Intelligence" />
     </div>
   );
 }
@@ -90,14 +93,27 @@ function Sidebar({ close }) {
     </aside>
   );
 }
+function usePreference(key) {
+  const [enabled, setEnabled] = useState(() => {
+    try { return localStorage.getItem(key) === 'true'; }
+    catch { return false; }
+  });
+  return [enabled, value => {
+    setEnabled(value);
+    try { localStorage.setItem(key, String(value)); }
+    catch { /* Keep preferences in memory when storage is unavailable. */ }
+  }];
+}
+
 export function AppLayout() {
-  const { user } = useAuth(),
+  const { user, logout } = useAuth(),
     { pathname } = useLocation(),
     drawer = useRef(null);
-  const [compact, toggle] = useState(false);
+  const [compact, toggle] = usePreference('inventiq.compact');
+  const [dense, setDense] = usePreference('inventiq.dense');
   const group = groups.find((g) => g.slice(1).some(([p]) => '/' + p === pathname));
   return (
-    <div className={'app-shell ' + (compact ? 'compact' : '')}>
+    <div data-density={dense ? 'dense' : 'normal'} className={'app-shell ' + (compact ? 'compact' : '')}>
       <Sidebar />
       <dialog className="nav-modal" aria-label="Navigation" ref={drawer}>
         <Sidebar close={() => drawer.current.close()} />
@@ -133,16 +149,30 @@ export function AppLayout() {
           </span>
           {user.role === 'MANAGER' && <AiAssistant key={user.id} />}
           {user.role === 'MANAGER' && <NotificationBell />}
-          <span className="avatar">
-            {user.fullName
-              .split(' ')
-              .map((x) => x[0])
-              .join('')
-              .slice(0, 2)}
-          </span>
-          <div className="identity">
+          <button className="profile" popoverTarget="account" aria-label="Account menu">
+            <span className="avatar">
+              {user.fullName
+                .split(' ')
+                .map((x) => x[0])
+                .join('')
+                .slice(0, 2)}
+            </span>
+            <div className="identity">
+              <b>{user.fullName}</b>
+              <small>{user.role.toLowerCase()}</small>
+            </div>
+            <ChevronDown size={15} className="desktop" />
+          </button>
+          <div id="account" popover="auto" className="card">
             <b>{user.fullName}</b>
-            <small>{user.role.toLowerCase()}</small>
+            <small>{user.email} · {user.role}</small>
+            <label className="checkbox-row">
+              <input type="checkbox" checked={dense} onChange={e => setDense(e.target.checked)} />
+              Compact tables on this device
+            </label>
+            <button className="btn btn-secondary" onClick={logout}>
+              <LogOut size={16} /> Sign out
+            </button>
           </div>
         </header>
         <main className="main-area">

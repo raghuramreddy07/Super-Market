@@ -115,7 +115,7 @@ export function OutstandingPaymentsPage() {
     <div className="stack">
       <div className="page-header">
         <div>
-          <h2>Outstanding Payments</h2>
+          <h2>Outstanding payments</h2>
           <p>Track supplier balances, record partial or full payments, and review payment history.</p>
         </div>
       </div>

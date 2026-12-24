@@ -66,7 +66,7 @@
 }
 .product:hover:enabled {
   border-color: var(--primary);
-  box-shadow: 0 4px 15px #0e754310;
+  box-shadow: 0 4px 15px #192D3915;
 }
 .list .product {
   flex-direction: row;
@@ -186,4 +186,20 @@
   .product .tile {
     display: none;
   }
+}
+.catalog .finder input { min-height: 46px; }
+.catalog .finder svg { color: var(--primary); top: 14px; }
+.basket .empty { background: var(--surface-alt); border-color: var(--border); }
+.qty { background: var(--surface-alt); border-radius: 9px; }
+.pay .btn { width: 100%; }
+.print-bill { display: none; }
+@media print {
+  body:has(.print-bill) { background: white; }
+  .app-shell:has(.print-bill) { display: block; }
+  .app-shell:has(.print-bill) :is(.topbar, .sidebar, .toast, .pos > :not(.print-bill)) {
+    display: none;
+  }
+  .main-area:has(.print-bill) { padding: 0; }
+  .print-bill { display: block; overflow-wrap: anywhere; }
+  .print-bill .spread { break-inside: avoid; margin-block: 8px; }
 }

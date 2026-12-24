@@ -22,6 +22,7 @@ const STATUS_BADGE_CLASS = {
 
 const STATUS_OPTIONS = [
   { value: '', label: 'All statuses' },
+  { value: 'DUE', label: 'Today through 30 days' },
   { value: 'EXPIRED', label: 'Expired' },
   { value: 'EXPIRES_TODAY', label: 'Expires today' },
   { value: 'URGENT', label: 'Urgent (1–7 days)' },
@@ -70,6 +71,9 @@ export function ExpiryPage() {
   }, [includeExhausted]);
 
   const filteredItems = useMemo(() => {
+    if (statusFilter === 'DUE') {
+      return items.filter(i => ['URGENT', 'EXPIRES_TODAY', 'EXPIRING_SOON'].includes(i.status));
+    }
     if (!statusFilter) return items;
     return items.filter((item) => item.status === statusFilter);
   }, [items, statusFilter]);
@@ -108,7 +112,7 @@ export function ExpiryPage() {
     <div className="stack">
       <div className="page-header">
         <div>
-          <h2>Expiry Management</h2>
+          <h2>Expiry management</h2>
           <p>
             Track remaining purchase-batch stock by expiry date (Asia/Kolkata
             {referenceDate ? ` · as of ${referenceDate}` : ''}).

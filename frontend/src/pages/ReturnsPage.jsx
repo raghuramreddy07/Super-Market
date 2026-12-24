@@ -190,7 +190,7 @@ export function ReturnsPage() {
     <div className="stack">
       <div className="page-header">
         <div>
-          <h2>Returns &amp; Refunds</h2>
+          <h2>Returns &amp; refunds</h2>
           <p>Verify the original bill, process partial or full returns, and restock or log damaged items.</p>
         </div>
       </div>
@@ -560,7 +560,7 @@ export function ReturnsPage() {
 
             {selectedReturn.stockAdjustments?.length > 0 && (
               <div className="stack" style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-                <h4>Linked Damaged Stock Adjustments</h4>
+                <h4>Linked Damaged Stock adjustments</h4>
                 {selectedReturn.stockAdjustments.map((adj) => (
                   <div key={adj.id} className="entry">
                     <div>

@@ -1,13 +1,14 @@
 :root {
-  --bg: #f5f7f9;
+  --gold: #D8BD88;
+  --bg: #F0ECE3;
   --surface: #ffffff;
-  --surface-alt: #f8faf8;
-  --border: #e1e7eb;
-  --text: #17252f;
-  --text-muted: #5b6c7b;
-  --primary: #087858;
-  --primary-hover: #0f5434;
-  --primary-soft: #e6f4ec;
+  --surface-alt: #faf8f4;
+  --border: #E5DFD2;
+  --text: #333B3E;
+  --text-muted: #606c72;
+  --primary: #192D39;
+  --primary-hover: #304959;
+  --primary-soft: #eaf0f3;
   --danger: #b42318;
   --danger-soft: #fef3f2;
   --warning: #b54708;
@@ -48,29 +49,12 @@ body {
 }
 
 .sidebar {
-  background: #102a23;
+  background: #192D39;
   color: #edf3ef;
   display: flex;
   flex-direction: column;
   padding: 20px 14px;
   gap: 18px;
-}
-
-.brand {
-  padding: 6px 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.brand h1 {
-  margin: 0;
-  font-size: 1.15rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.brand span {
-  font-size: 0.78rem;
-  color: #9bb5a6;
 }
 
 .nav-list {
@@ -86,7 +70,7 @@ body {
   gap: 10px;
   padding: 10px 12px;
   border-radius: 8px;
-  color: #c8d8cf;
+  color: #d5dfe3;
   text-decoration: none;
   font-size: 0.92rem;
   font-weight: 500;
@@ -246,7 +230,7 @@ textarea {
 input:focus,
 select:focus,
 textarea:focus {
-  outline: 2px solid rgba(20, 108, 67, 0.25);
+  outline: 2px solid rgba(216, 189, 136, 0.25);
   border-color: var(--primary);
 }
 
@@ -335,10 +319,7 @@ th {
   font-weight: 600;
 }
 
-.badge-success {
-  background: var(--primary-soft);
-  color: var(--primary);
-}
+.badge-success { background: #e5f4ed; color: #206047; }
 
 .badge-danger {
   background: var(--danger-soft);
@@ -373,19 +354,6 @@ th {
   font-size: 0.9rem;
 }
 
-.login-page {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-
-.login-card {
-  width: 100%;
-  max-width: 410px;
-}
-
 .checkbox-row {
   flex-direction: row;
   align-items: center;
@@ -394,4 +362,22 @@ th {
 
 .checkbox-row input {
   width: auto;
+}
+
+@font-face {
+  font-family: Inter;
+  src: url('/fonts/inter-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Manrope;
+  src: url('/fonts/manrope-latin-wght-normal.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+h1, h2, h3, .stat-value, .ring strong {
+  font-family: Manrope, Inter, sans-serif;
+  color: var(--primary);
+  font-weight: 800;
 }

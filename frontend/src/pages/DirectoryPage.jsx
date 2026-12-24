@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { apiRequest } from '../api/client';
 import { AddButton, DataTable, Dialog, Field, ErrorBox, Skeleton, useFeedback } from '../components/UI';
 export function DirectoryPage({ type }) {
+  const [detail, setDetail] = useState(null);
   const category = type === 'categories',
     supplier = type === 'suppliers',
     title = type[0].toUpperCase() + type.slice(1);
@@ -108,12 +109,28 @@ export function DirectoryPage({ type }) {
       ) : (
         <ErrorBox error={error} />
       )}
+      {detail && (
+        <Dialog drawer title={detail[name]} close={() => setDetail(null)}>
+          <dl className="details">
+            <dt>Phone</dt><dd>{detail.phone || '—'}</dd>
+            <dt>Email</dt><dd>{detail.email || '—'}</dd>
+            <dt>Address</dt><dd>{detail.address || '—'}</dd>
+          </dl>
+          <Link className="btn btn-primary" to={(supplier ? '/purchases?supplierId=' : '/sales?customerId=') + detail.id}>
+            {supplier ? 'View supplier orders' : 'View purchase history'}
+          </Link>
+        </Dialog>
+      )}
       {rows ? (
         <DataTable rows={rows} search={'Search ' + type} columns={[...columns, ['Activity']]}>
           {(r) => (
             <tr key={r.id}>
               {columns.map(([label, get]) => (
-                <td key={label}>{get(r) ?? '—'}</td>
+                <td key={label}>
+                  {label === 'Name' ? (
+                    <button className="link" onClick={() => setDetail(r)}>{get(r)}</button>
+                  ) : get(r) ?? '—'}
+                </td>
               ))}
               <td>
                 <Link

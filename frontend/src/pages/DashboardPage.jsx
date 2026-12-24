@@ -15,36 +15,36 @@ import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { Badge, Stat, Skeleton, ErrorBox } from '../components/UI';
 
-export function Trend({ sales }) {
+export function Trend({ sales, purchases }) {
   const [days, setDays] = useState(7);
   const { user, formatCurrency } = useAuth();
   const manager = user.role === 'MANAGER';
-  const format = (v) => (manager ? formatCurrency(v / 100) : v + ' sales');
+  const format = (v) => (manager ? formatCurrency(v / 100) : v + (purchases ? ' receipts' : ' sales'));
   const dates = Array.from({ length: days }, (_, i) => {
     const d = new Date();
     d.setDate(d.getDate() - days + i + 1);
     return d;
   });
   const totals = new Map(dates.map((d) => [d.toDateString(), 0]));
-  for (const s of sales) {
-    const key = new Date(s.completedAt).toDateString();
-    if (s.status === 'COMPLETED' && totals.has(key))
+  for (const s of purchases ?? sales) {
+    const key = new Date(purchases ? s.receivedAt : s.completedAt).toDateString();
+    if (s.status === (purchases ? 'RECEIVED' : 'COMPLETED') && totals.has(key))
       totals.set(key, totals.get(key) + (manager ? Math.round(Number(s.totalAmount) * 100) : 1));
   }
   const values = [...totals.values()],
     peak = Math.max(...values, 1);
   return (
-    <section className="card stack">
+    <section className="card stack trend">
       <div className="spread">
-        <h3>{manager ? 'Sales revenue' : 'Completed sales'}</h3>
-        <select aria-label="Trend period" value={days} onChange={(e) => setDays(+e.target.value)}>
+        <h3>{purchases ? (manager ? 'Purchases received' : 'Purchase receipts') : manager ? 'Sales revenue' : 'Completed sales'}</h3>
+        <select aria-label={purchases ? 'Purchase period' : 'Sales period'} value={days} onChange={(e) => setDays(+e.target.value)}>
           <option value="7">Last 7 days</option>
           <option value="30">Last 30 days</option>
         </select>
       </div>
       <strong className="stat-value">{format(values.reduce((a, b) => a + b, 0))}</strong>
       {!values.some(Boolean) && (
-        <small>No recorded {manager ? 'revenue' : 'sales'} for this period.</small>
+        <small>No recorded {purchases ? 'receipts' : 'sales'} for this period.</small>
       )}
       <div className="plot">
         {values.map((v, i) => {
@@ -99,10 +99,15 @@ function List({ title, path, rows }) {
   );
 }
 export function DashboardPage() {
+  const [expiring, setExpiring] = useState('…');
   const [data, set] = useState(null),
     [error, fail] = useState('');
   const { user, formatCurrency: money } = useAuth();
   useEffect(() => {
+    apiRequest('/expiry').then(({ items }) => {
+      const due = items.filter(i => ['URGENT', 'EXPIRES_TODAY', 'EXPIRING_SOON'].includes(i.status));
+      setExpiring(new Set(due.map(i => i.productId)).size);
+    }).catch(() => setExpiring('Unavailable'));
     Promise.all(['/reports/overview', '/sales', '/purchases'].map((p) => apiRequest(p)))
       .then(set)
       .catch((e) => fail(e.message));
@@ -151,20 +156,25 @@ export function DashboardPage() {
           <Stat key={title} {...{ title, value, icon, tone }} />
         ))}
       </div>
+      <nav className="insights card" aria-label="Operations">
+        <Link to="/purchases">Total purchase orders <b>{purchases.length}</b><ArrowUpRight size={15} /></Link>
+        <Link to="/products?low=1">At or below reorder level <b>{o.lowStockCount}</b><ArrowUpRight size={15} /></Link>
+        <Link to="/expiry?status=DUE">Expiring within 30 days <b>{expiring}</b><ArrowUpRight size={15} /></Link>
+      </nav>
       <div className="dash">
         <Trend sales={sales} />
         <section className="card stack">
           <div className="spread">
             <h3>Stock overview</h3>
-            <Link to="/products">Inventory ↗</Link>
+            <Link to="/inventory">Inventory ↗</Link>
           </div>
           <div
             className="ring"
             style={{
               background: o.activeProductsCount
-                ? 'conic-gradient(#098563 ' +
+                ? 'conic-gradient(#264657 ' +
                   (counts[0] * 100) / n +
-                  '%,#ecab40 0 ' +
+                  '%,#D8BD88 0 ' +
                   ((n - out) * 100) / n +
                   '%,#db5959 0)'
                 : '#eee',

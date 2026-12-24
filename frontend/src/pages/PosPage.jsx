@@ -1,5 +1,5 @@
 import { Badge, stock, SearchField, Skeleton, useFeedback, Field } from '../components/UI';
-import { ShoppingBasket, Plus, Minus, Trash2, LayoutGrid, List, Box } from 'lucide-react';
+import { ScanBarcode, Printer, ShoppingBasket, Plus, Minus, Trash2, LayoutGrid, List, Box } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -280,6 +280,21 @@ export function PosPage() {
   }
   return (
     <div className="stack pos">
+      {receipt && <article className="print-bill">
+        <h2>INVENTIQ</h2>
+        <b>{receipt.saleNumber}</b> · {new Date(receipt.completedAt).toLocaleString()}
+        <p>{receipt.customer?.fullName || "Walk-in"} · {receipt.paymentMethod}</p>
+        <hr />
+        {receipt.items.map(item => <div className="spread" key={item.id}>
+          <span>{item.product.name} · {+item.quantity} × {formatCurrency(item.unitPrice)}</span>
+          <b>{formatCurrency(item.lineTotal)}</b>
+        </div>)}
+        <hr />
+        <p>Subtotal {formatCurrency(receipt.subtotalAmount)}</p>
+        <p>Discount {formatCurrency(receipt.discountAmount)}</p>
+        <p>Tax {formatCurrency(receipt.taxAmount)}</p>
+        <h3>Total {formatCurrency(receipt.totalAmount)}</h3>
+      </article>}
       <div className="page-header">
         <div>
           <h2>Point of sale</h2>
@@ -294,9 +309,10 @@ export function PosPage() {
         </button>
       </div>
       {receipt && (
-        <div role="status" className="alert-success">
+        <div role="status" className="alert-success spread">
           Sale {receipt.saleNumber} completed · {formatCurrency(receipt.totalAmount)} ·{' '}
           {receipt.paymentMethod}
+          <button className="btn btn-secondary" onClick={() => window.print()}><Printer size={16} /> Print bill</button>
         </div>
       )}
       {error && (
@@ -308,6 +324,7 @@ export function PosPage() {
         <fieldset disabled={submitting} className="stack catalog">
           <div className="toolbar">
             <SearchField
+              icon={ScanBarcode}
               autoFocus
               placeholder="Search by name, SKU or barcode"
               value={query}

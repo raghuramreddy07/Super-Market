@@ -1,3 +1,5 @@
+import { Trend } from './DashboardPage';
+import { Link } from 'react-router-dom';
 import { Skeleton, ErrorBox } from '../components/UI';
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../api/client.js';
@@ -47,7 +49,7 @@ export function ReportsPage() {
     <div className="stack">
       <div className="page-header">
         <div>
-          <h2>Inventory &amp; Sales Reports</h2>
+          <h2>Inventory &amp; sales reports</h2>
           <p>Low-stock alerts, shrinkage breakdown, and store performance.</p>
         </div>
         <label>
@@ -155,7 +157,7 @@ export function ReportsPage() {
         </div>
 
         <div className="card stack">
-          <h3 style={{ margin: 0 }}>Stock Adjustments by Reason</h3>
+          <h3 style={{ margin: 0 }}>Stock adjustments by Reason</h3>
           <div className="table-wrap">
             <table>
               <thead>
@@ -188,6 +190,7 @@ export function ReportsPage() {
         </div>
       </div>
 
+      <ActivityTrends />
       {isManager && salesSummary && (
         <div className="grid-2">
           <div className="card stack">
@@ -263,5 +266,41 @@ export function ReportsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+function ActivityTrends() {
+  const [activity, setActivity] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    Promise.all([apiRequest('/sales'), apiRequest('/purchases')])
+      .then(([{ sales }, { purchases }]) => setActivity({ sales, purchases }))
+      .catch(e => setError(e.message));
+  }, []);
+  if (error) return <ErrorBox error={error} />;
+  if (!activity) return <Skeleton />;
+  const suppliers = new Map();
+  for (const order of activity.purchases) {
+    if (order.status !== 'RECEIVED') continue;
+    const { id, name } = order.supplier;
+    const count = (suppliers.get(id)?.count || 0) + 1;
+    suppliers.set(id, { id, name, count });
+  }
+  const leaders = [...suppliers.values()].sort((a,b) => b.count - a.count).slice(0, 5);
+  return (
+    <>
+      <div className="grid-2">
+        <Trend sales={activity.sales} />
+        <Trend purchases={activity.purchases} />
+      </div>
+      {leaders.length > 0 && <section className="card stack">
+        <h3>Top suppliers by orders received · All time</h3>
+        {leaders.map(s => <div key={s.id} className="spread">
+          <Link to={'/purchases?supplierId=' + s.id}>{s.name}</Link>
+          <b>{s.count}</b>
+          <meter aria-label={s.name} value={s.count} max={leaders[0].count} />
+        </div>)}
+      </section>}
+    </>
   );
 }

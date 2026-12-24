@@ -59,7 +59,7 @@ export function SalesHistoryPage() {
     <div className="stack">
       <div className="page-header">
         <div>
-          <h2>Sales History</h2>
+          <h2>Sales history</h2>
           <p>Inspect completed receipts and void transactions when authorized.</p>
         </div>
       </div>
@@ -146,7 +146,7 @@ export function SalesHistoryPage() {
               {canVoid && selectedSale.status === 'COMPLETED' && (
                 selectedSale.hasReturns ? (
                   <small>
-                    This sale has recorded returns and cannot be voided. Process remaining items under Returns &amp; Refunds.
+                    This sale has recorded returns and cannot be voided. Process remaining items under Returns &amp; refunds.
                   </small>
                 ) : (
                   <div className="stack" style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>

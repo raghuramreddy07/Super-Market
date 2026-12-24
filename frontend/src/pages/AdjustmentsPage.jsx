@@ -71,7 +71,7 @@ export function AdjustmentsPage() {
     <div className="stack">
       <div className="page-header">
         <div>
-          <h2>Stock Adjustments</h2>
+          <h2>Stock adjustments</h2>
           <p>Record shrinkage (damaged, expired, missing) and inventory count corrections.</p>
         </div>
         <AddButton

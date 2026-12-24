@@ -81,10 +81,10 @@ export function AddButton({ children, ...props }) {
     </button>
   );
 }
-export function SearchField(props) {
+export function SearchField({ icon: Icon = Search, ...props }) {
   return (
     <label className="finder">
-      <Search size={17} />
+      <Icon size={17} />
       <input aria-label={props.placeholder} type="search" {...props} />
     </label>
   );
@@ -111,7 +111,7 @@ export function Badge({ value }) {
     <span
       className={
         'badge badge-' +
-        (['Out of stock', 'VOIDED', 'Inactive'].includes(value)
+        (['Out of stock', 'VOIDED', 'Inactive', 'CANCELLED', 'EXPIRED'].includes(value)
           ? 'danger'
           : ['Low stock', 'DRAFT'].includes(value)
             ? 'warning'
@@ -233,10 +233,21 @@ export function DataTable({
               {k}
               <input
                 type="date"
+                value={range[k] || ''}
                 onChange={(e) => setRange({ ...range, [k]: e.target.value || undefined })}
               />
             </label>
           ))}
+        {(q || Object.values(selected).some(Boolean) || range.From || range.To) && (
+          <button className="link" type="button" onClick={() => {
+            setQ('');
+            select({});
+            setRange({});
+            setPage(0);
+          }}>
+            <X size={15} /> Clear filters
+          </button>
+        )}
       </div>
       <div className="mobile mobile-sort">
         <select
@@ -302,6 +313,7 @@ export function DataTable({
       )}
       <footer className="toolbar">
         <span>
+          {items.length > 0 && `${current * size + 1}–${Math.min(items.length, (current + 1) * size)} of `}
           {items.length} {items.length === 1 ? 'record' : 'records'}
         </span>
         <span className="spacer" />

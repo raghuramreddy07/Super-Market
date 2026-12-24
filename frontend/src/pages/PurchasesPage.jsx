@@ -177,7 +177,7 @@ export function PurchasesPage() {
     <div className="stack">
       <div className="page-header">
         <div>
-          <h2>Purchases &amp; Receiving</h2>
+          <h2>Purchases &amp; receiving</h2>
           <p>Create supplier purchase drafts and receive shipments into stock.</p>
         </div>
         <AddButton

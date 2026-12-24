@@ -20,6 +20,31 @@ const AUTH_ERROR_MESSAGES = {
   OAUTH_FAILED: 'Unable to complete Google sign-in. Please try again.',
 };
 
+let introduced = false;
+
+function Skyline() {
+  return (
+    <svg className="skyline" viewBox="0 0 800 340" aria-hidden="true">
+      <defs>
+        <g id="parcel">
+          <path d="M0 0 72 -36 144 0 72 36Z M0 0V82L72 118 144 82V0 M72 36V118" />
+          <path opacity=".4" d="M36 -18 108 18V100 M0 82 72 46 144 82 M72 -36V46" />
+        </g>
+      </defs>
+      <g stroke="currentColor" fill="none" strokeWidth=".85">
+        {Array.from({length: 13}, (_, i) => (
+          <path key={i} opacity=".25" d={`M0 ${i*36-180}l800 400 M800 ${i*36-180}l-800 400`} />
+        ))}
+        {[[40,318],[184,318],[256,282],[400,282],[472,246],[544,210],[616,174],[688,138],
+          [472,318],[544,282],[616,246],[688,210],[760,174],[688,282],[760,246],
+          [544,200],[616,164],[688,128],[688,46]].map(([x,y]) =>
+          <use key={x+'-'+y} href="#parcel" x={x} y={y} />)}
+        <path fill="currentColor" opacity=".24" d="M688 46l72 -36 72 36 -72 36Z M544 200l72 -36 72 36 -72 36Z"/>
+      </g>
+    </svg>
+  );
+}
+
 export function LoginPage() {
   const { user, refreshSession, loading } = useAuth();
   const navigate = useNavigate();
@@ -30,6 +55,9 @@ export function LoginPage() {
     ? Object.hasOwn(AUTH_ERROR_MESSAGES, authErrorCode) ? AUTH_ERROR_MESSAGES[authErrorCode] : AUTH_ERROR_MESSAGES.OAUTH_FAILED
     : '');
   const [email, setEmail] = useState('');
+  const [register, setRegister] = useState(false);
+  const [intro] = useState(() => !introduced && !authErrorCode);
+  useEffect(() => { introduced = true; }, []);
   const disabled = loading || Boolean(pending);
 
   async function submit(event) {
@@ -61,9 +89,20 @@ export function LoginPage() {
   }, [user, navigate]);
 
   return (
-    <div className="login-page">
-      <form className="login-card stack" onSubmit={submit} aria-busy={Boolean(pending)}>
+    <main className={'login-page' + (intro ? ' intro' : '')}>
+      <section className="welcome">
         <Brand />
+        <h1>Every item.<br />Every movement.<br /><em>In control.</em></h1>
+        <Skyline />
+      </section>
+      <section className="access">
+      <form className="login-card stack" onSubmit={submit} aria-busy={Boolean(pending)}>
+        <header>
+          <h2>{email ? 'Check your email' : register ? 'Join Inventiq' : 'Welcome to Inventiq'}</h2>
+          <p>{email ? 'Enter your verification code to continue.' : register
+            ? 'Create a staff account. Managers must use their invited email address.'
+            : 'Sign in to manage your inventory and operations.'}</p>
+        </header>
         {email ? (
           <>
             <p role="status">Enter the code sent to {email}</p>
@@ -71,8 +110,9 @@ export function LoginPage() {
               pattern="[0-9]{6,10}" required aria-label="Verification code" placeholder="Verification code" autoFocus />
           </>
         ) : (
-          <input key="email" type="email" name="email" autoComplete="email" placeholder="Enter your email"
-            aria-label="Email address" required maxLength={255} readOnly={disabled} />
+          <label>Email address
+          <input key="email" type="email" name="email" autoComplete="email" placeholder="you@company.com"
+            aria-label="Email address" required maxLength={255} readOnly={disabled} /></label>
         )}
         {error && <div className="alert-error" role="alert">{error}</div>}
         <button className="btn btn-primary" disabled={disabled}>
@@ -80,7 +120,7 @@ export function LoginPage() {
         </button>
         {email && <button className="btn" type="button" disabled={disabled}
           onClick={() => { setEmail(''); setError(''); }}>Back to email</button>}
-        <div className="login-divider">or</div>
+        <div className="login-divider">OR</div>
         <button type="button" className="login-google" title="Continue with Google"
           aria-label="Continue with Google" disabled={disabled}
           onClick={() => window.location.assign(apiUrl('/auth/google'))}>
@@ -91,7 +131,15 @@ export function LoginPage() {
             <path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.346l2.582-2.581C13.463.892 11.426 0 9 0A9 9 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58Z"/>
           </svg>
         </button>
+        {!email && <p className="switch-mode">
+          {register ? 'Already have an account?' : 'New to Inventiq?'}{' '}
+          <button type="button" className="link" disabled={disabled}
+            onClick={() => { setRegister(!register); setError(''); }}>
+            {register ? 'Sign in' : 'Create account'}
+          </button>
+        </p>}
       </form>
-    </div>
+      </section>
+    </main>
   );
 }

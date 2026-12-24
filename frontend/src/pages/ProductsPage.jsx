@@ -26,6 +26,7 @@ const emptyProductForm = {
 };
 
 export function ProductsPage() {
+  const [detail, setDetail] = useState(null);
   const [params] = useSearchParams();
   const [open, toggle] = useState(params.has('new'));
   const [loading, wait] = useState(true);
@@ -291,6 +292,25 @@ export function ProductsPage() {
       ) : (
         <ErrorBox error={error} />
       )}
+      {detail && (
+        <Dialog drawer title={detail.name} close={() => setDetail(null)}>
+          <div className="stack">
+            <Badge value={detail.isActive ? stock(detail) : 'Inactive'} />
+            <dl className="details">
+              <dt>Category</dt><dd>{detail.category?.name || '—'}</dd>
+              <dt>SKU</dt><dd>{detail.sku}</dd>
+              <dt>Barcode</dt><dd>{detail.barcode || 'Not assigned'}</dd>
+              <dt>On hand</dt><dd>{+detail.currentStock} {detail.unitOfMeasure}</dd>
+              <dt>Reorder at</dt><dd>{+detail.reorderLevel} {detail.unitOfMeasure}</dd>
+              <dt>Selling price</dt><dd>{formatCurrency(detail.sellingPrice)}</dd>
+              {showCost && <><dt>Average cost</dt><dd>{formatCurrency(detail.costPrice)}</dd></>}
+            </dl>
+            <Link className="btn btn-primary" to={'/movements?sku=' + encodeURIComponent(detail.sku)}>
+              View stock movements
+            </Link>
+          </div>
+        </Dialog>
+      )}
       {params.size > 0 && !params.has('new') && <Link to={location.pathname}>Clear linked filter</Link>}
       <fieldset disabled={busy}>
         <DataTable
@@ -313,12 +333,12 @@ export function ProductsPage() {
             categories: (p) => p.category?.name,
             'stock levels': (p) => (p.isActive ? stock(p) : 'Inactive'),
           }}
-          search="Search products"
+          search="Search name, category, SKU or barcode"
         >
           {(p) => (
             <tr key={p.id}>
               <td>
-                <strong>{p.name}</strong>
+                <button type="button" className="link" onClick={() => setDetail(p)}>{p.name}</button>
               </td>
               <td>{p.category?.name}</td>
               <td className="mono" style={{ fontSize: '0.82rem' }}>
