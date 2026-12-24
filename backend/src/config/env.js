@@ -11,6 +11,8 @@ const envSchema = z.object({
   CURRENCY_CODE: z.string().min(1).default('USD'),
   CURRENCY_SYMBOL: z.string().min(1).default('$'),
   GROQ_API_KEY: z.string().trim().default(''),
+  SUPABASE_URL: z.string().trim().default(""),
+  SUPABASE_PUBLISHABLE_KEY: z.string().trim().default(""),
   GOOGLE_CLIENT_ID: z.string().default(''),
   GOOGLE_CLIENT_SECRET: z.string().default(''),
   GOOGLE_REDIRECT_URI: z.string().default('http://localhost:4000/api/auth/google/callback'),

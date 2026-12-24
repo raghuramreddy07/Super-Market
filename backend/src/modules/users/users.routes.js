@@ -81,6 +81,13 @@ async function changeAccess(actorId, targetId, data) {
     if (!actor?.isActive || actor.role !== UserRole.MANAGER) throw forbidden();
     const target = await tx.user.findUnique({ where: { id: targetId } });
     if (!target) throw notFound('User not found');
+    if (data.role === UserRole.MANAGER && target.role !== UserRole.MANAGER) {
+      const now = new Date();
+      data = {
+        role: UserRole.MANAGER, invitedById: actorId, invitedAt: now, inviteAcceptedAt: null,
+        inviteExpiresAt: new Date(now.getTime() + env.INVITE_TTL_HOURS * 3600000),
+      };
+    }
     return tx.user.update({ where: { id: targetId }, data, select: userSelect });
   });
 }
@@ -154,7 +161,7 @@ router.post(
       throw conflict('Cannot renew invitation for a deactivated user');
     }
     if (existing.inviteAcceptedAt) {
-      throw conflict('User has already accepted their invitation and bound their Google account');
+      throw conflict('User has already accepted their invitation');
     }
 
     const now = new Date();
