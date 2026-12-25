@@ -80,14 +80,15 @@ test('net IST demand, draft and expired supply, no writes to inventory, failure 
     '-I', fileURLToPath(new URL('../ml/forecast.py', import.meta.url)), '--replay',
   ], { input: JSON.stringify(rice.forecast), encoding: 'utf8' }));
   assert.deepEqual(replay.slice(0, 7), rice.forecast.dailyPredictions.map(d => d.quantity));
-  assert.equal(rice.forecast.days, 90);
+  // The only transaction two days ago was voided, leaving no store observation.
+  assert.equal(rice.forecast.days, 89);
   assert.equal(rice.forecast.sellingDays, 89);
-  assert.equal(rice.forecast.next7Days, 27.531);
+  assert.equal(rice.forecast.next7Days, 27.846);
   assert.equal(rice.forecast.dailyPredictions[0].date, day);
   assert.equal(rice.recommendation.sellable, 6);
   assert.equal(rice.recommendation.incoming, 3);
   assert.equal(rice.recommendation.suggested, 21);
-  assert.equal(results.find(r => r.product.sku === 'New').forecast.status, 'insufficient');
+  assert.equal(results.find(r => r.product.sku === 'New').forecast.status, 'no_sales');
   assert.equal(results.find(r => r.product.sku === 'Quiet').forecast.status, 'no_sales');
   assert.equal((await get('/recommendations')).body.results.length, 1);
   assert.equal((await get('/forecasts')).body.results.length, 3);
@@ -153,5 +154,40 @@ test('unbatched fractional inventory uses zero incoming and never suggests a neg
   await second.done;
   assert.equal((await read(second.run)).recommendation.suggested, 0);
   assert.equal((await read(first.run)).recommendation.suggested, 0.75);
+  assert.equal(await prisma.purchase.count(), 0);
+});
+
+test('short histories persist estimates, respect observed zeros and distinguish missing days', async () => {
+  const { user, product } = await catalog();
+  const fresh = await prisma.product.findUniqueOrThrow({ where: { sku: 'New' } });
+  const quiet = await prisma.product.findUniqueOrThrow({ where: { sku: 'Quiet' } });
+  await prisma.product.update({ where: { id: quiet.id }, data: { createdAt: midnight } });
+  const sales = [1, 6, 9].map(i => ({
+    id: crypto.randomUUID(), saleNumber: String(i), completedAt: ago(i),
+    cashierId: user.id, paymentMethod: 'CASH', subtotalAmount: 100, totalAmount: 100,
+  }));
+  await prisma.sale.createMany({ data: sales });
+  await prisma.saleItem.createMany({ data: sales.map(({ id }, i) => ({
+    saleId: id, productId: i ? product.id : fresh.id, unitCostSnapshot: 1,
+    unitPrice: 10, quantity: 10, lineTotal: 100,
+  })) });
+  await catchUp();
+  const response = await request(app).get(base + '/latest').set('Authorization', authHeaderFor(user)).expect(200);
+  const byId = id => response.body.results.find(row => row.productId === id);
+  const { forecast, recommendation } = byId(fresh.id);
+  assert.equal(forecast.stage, 'preliminary');
+  assert.equal(forecast.days, 1);
+  assert.equal(forecast.next7Days, 70);
+  assert.equal(forecast.next30Days, 300);
+  assert.equal(forecast.validation, null);
+  assert.equal(recommendation.suggested, 72);
+  assert.match(recommendation.reason, /Preliminary estimate/);
+  const rice = byId(product.id);
+  assert.equal(rice.forecast.days, 3);
+  assert.equal(rice.forecast.sellingDays, 2);
+  assert.equal(rice.forecast.next30Days, 200);
+  assert.equal(rice.recommendation.suggested, 39);
+  assert.equal(byId(quiet.id).forecast.status, 'insufficient');
+  assert.equal(byId(quiet.id).recommendation.suggested, null);
   assert.equal(await prisma.purchase.count(), 0);
 });

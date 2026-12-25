@@ -11,22 +11,40 @@ const stamp = date => date ? new Date(date).toLocaleString('en-IN', {
 const qty = value => value == null ? '—' : value.toLocaleString('en-IN', { maximumFractionDigits: 3 });
 const columns = ['Product', '7 days', '30 days', 'Sellable', 'Incoming', 'Safety', 'Order', 'Reason'];
 const methods = {
-  mean: 'Historical mean', weekday: 'Weekday averages',
+  observed_mean: 'Observed daily average', mean: 'Historical mean', weekday: 'Weekday averages',
   'ses_0.15': 'Exponential smoothing (0.15)', 'ses_0.4': 'Exponential smoothing (0.4)',
 };
 const statuses = { SUCCEEDED: 'Updated', RUNNING: 'Updating', FAILED: 'Update failed' };
+
+function indicator(f) {
+  if (f.status === 'no_sales') return 'No net sales recorded';
+  if (f.status === 'insufficient') return f.days ? 'Refresh to recalculate' : 'No observed history';
+  if (f.stage === 'preliminary') return 'Preliminary estimate – Very limited history';
+  if (f.stage === 'early') return 'Early forecast – Limited history';
+  return 'Forecast available – Sufficient history';
+}
+
+function historyLabel(f) {
+  return f.sellingDays + ' selling ' + (f.sellingDays === 1 ? 'day' : 'days') +
+    ' in ' + f.days + ' observed ' + (f.days === 1 ? 'day' : 'days');
+}
 
 function DemandChart({ row }) {
   const { forecast: f, product } = row;
   if (f.status !== 'available') {
     return <div className="intel-empty">
-      <h3>{f.status === 'no_sales' ? 'No net sales recorded' : 'More history needed'}</h3>
-      <p>{f.sellingDays} selling days in {f.days} days. A forecast needs at least 28 days of history
-        and 7 days with positive net sales.</p>
+      <h3>{indicator(f)}</h3>
+      <p>{f.status === 'no_sales' ? historyLabel(f) + '. Estimated demand is zero.'
+        : f.days ? 'Refresh the forecast to update this saved estimate.'
+          : 'No completed store sales were recorded during this product’s history.'}</p>
     </div>;
   }
   const peak = Math.max(...f.dailyPredictions.map(d => d.quantity), 0.001);
   return <>
+    <div className="intel-confidence" data-stage={f.stage}>
+      <b>{indicator(f)}</b> · {historyLabel(f)}
+      {f.stage === 'preliminary' && <div>Low confidence. Review the estimate before ordering.</div>}
+    </div>
     <div className="intel-metrics">
       {[[7, f.next7Days], [30, f.next30Days]].map(([days, amount]) =>
         <div key={days}><small>Next {days} days</small>
@@ -45,9 +63,10 @@ function DemandChart({ row }) {
       ))}
     </figure>
     <div className="intel-method">
-      <b>{methods[f.model]}</b> · {f.sellingDays} selling days in {f.days} days
-      <div>Mean absolute error over {f.validation.days} validation days · {qty(f.validation.mae)} {product.unitOfMeasure}/day
-        {' '} (baseline {qty(f.validation.baselineMae)})</div>
+      <b>{methods[f.model]}</b>
+      {f.recentDailyDemand != null && <div>Last 7 observed days · {qty(f.recentDailyDemand)} {product.unitOfMeasure}/day</div>}
+      {f.validation && <div>Mean absolute error over {f.validation.days} validation days · {qty(f.validation.mae)} {product.unitOfMeasure}/day
+        {' '} (baseline {qty(f.validation.baselineMae)})</div>}
     </div>
   </>;
 }
@@ -155,7 +174,10 @@ export function IntelligencePage() {
                 <td><button className="link" onClick={() => {
                   select(productId);
                   document.querySelector('.intel-chart')?.scrollIntoView({ block: 'center' });
-                }}>{product.name}</button><small>{product.sku} · {product.unitOfMeasure}</small></td>
+                }}>{product.name}</button><small>{product.sku} · {product.unitOfMeasure}</small>
+                  <small>{indicator(f)}</small>
+                  {f.days > 0 && <small>{historyLabel(f)}</small>}
+                </td>
                 {[f.next7Days, f.next30Days, r.sellable, r.incoming, r.safety].map((n, i) => <td key={i} data-label={columns[i + 1]}>{qty(n)}</td>)}
                 <td data-label="Order"><b className={r.suggested > 0 ? 'intel-order' : ''}>{qty(r.suggested)}</b></td>
                 <td>{r.reason}</td>

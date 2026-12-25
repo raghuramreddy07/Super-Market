@@ -83,3 +83,14 @@
     color: var(--text-muted);
   }
 }
+.intel-confidence {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--primary);
+  background: var(--surface-alt);
+  color: var(--primary);
+}
+.intel-confidence:is([data-stage="preliminary"], [data-stage="early"]) {
+  border-color: var(--gold);
+  background: var(--bg);
+}

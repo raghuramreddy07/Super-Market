@@ -14,14 +14,20 @@ const metadata = z.object({
   productId: z.string().uuid(), days: qty.int().max(90), sellingDays: qty.int(),
 });
 const result = z.union([
-  metadata.extend({ status: z.enum(['insufficient', 'no_sales']) }),
+  metadata.extend({ status: z.literal('insufficient') }),
+  metadata.extend({
+    status: z.literal('no_sales'), next7Days: z.literal(0), next30Days: z.literal(0),
+    averageDailyDemand: z.literal(0),
+  }),
   metadata.extend({
     status: z.literal('available'),
-    model: z.enum(['mean', 'weekday', 'ses_0.15', 'ses_0.4']),
+    stage: z.enum(['preliminary', 'early', 'established']),
+    recentDailyDemand: qty.optional(),
+    model: z.enum(['observed_mean', 'mean', 'weekday', 'ses_0.15', 'ses_0.4']),
     state: z.array(qty).min(1).max(7),
     next7Days: qty, next30Days: qty, averageDailyDemand: qty,
     dailyPredictions: z.array(z.object({ date: z.string(), quantity: qty })).length(7),
-    validation: z.object({ days: qty.int().positive(), mae: qty, baselineMae: qty }),
+    validation: z.object({ days: qty.int().positive(), mae: qty, baselineMae: qty }).nullable(),
   }),
 ]);
 
@@ -63,12 +69,12 @@ async function snapshot(day) {
       WHERE p.status = 'DRAFT' OR (i.remaining_qty > 0 AND i.expiry_date < ${day}::date)
       GROUP BY i.product_id
     )
-    SELECT p.id, p.allow_fractional_qty AS fractional, p.reorder_level AS buffer,
+    SELECT p.id, p.is_active AS active, p.allow_fractional_qty AS fractional, p.reorder_level AS buffer,
       GREATEST(0, p.current_stock - COALESCE(s.expired, 0)) AS stock,
       COALESCE(s.incoming, 0) AS incoming, h.sales,
       LEAST(90, GREATEST(0, ${day}::date - (p.created_at AT TIME ZONE 'Asia/Kolkata')::date)) AS days
     FROM products p LEFT JOIN history h ON h.product_id = p.id
-    LEFT JOIN supply s ON s.product_id = p.id WHERE p.is_active ORDER BY p.id
+    LEFT JOIN supply s ON s.product_id = p.id WHERE p.is_active OR h.sales IS NOT NULL ORDER BY p.id
   `;
 }
 
@@ -76,14 +82,20 @@ function recommend(row, forecast) {
   const safety = row.buffer.mul(env.FORECAST_BUFFER_FACTOR).toDecimalPlaces(3);
   const base = { sellable: +row.stock, incoming: +row.incoming, safety: +safety };
   if (forecast.status !== 'available') {
-    return { ...base, suggested: null, reason: 'Too little sales history for a reliable order estimate.' };
+    const reason = forecast.status === 'no_sales'
+      ? 'No net sales on observed days. Review stock manually.'
+      : 'No observed sales history for this product.';
+    return { ...base, suggested: null, reason };
   }
   const target = safety.plus(forecast.next7Days);
   const gap = target.minus(row.stock).minus(row.incoming);
   const suggested = Math.max(0, gap.toDecimalPlaces(row.fractional ? 3 : 0, Prisma.Decimal.ROUND_CEIL).toNumber());
-  return { ...base, suggested, reason: suggested
+  const reason = suggested
     ? 'Sellable stock and drafts fall short of seven-day demand plus safety stock.'
-    : 'Sellable stock and drafts cover seven-day demand plus safety stock.' };
+    : 'Sellable stock and drafts cover seven-day demand plus safety stock.';
+  const note = forecast.stage === 'preliminary' ? 'Preliminary estimate with low confidence. '
+    : forecast.stage === 'early' ? 'Early forecast with limited history. ' : '';
+  return { ...base, suggested, reason: note + reason };
 }
 
 async function claim(trigger, now) {
@@ -111,15 +123,20 @@ async function claim(trigger, now) {
 async function generate(run) {
   const day = formatDateOnly(run.day);
   try {
-    const rows = await snapshot(day);
+    const history = await snapshot(day);
+    const rows = history.filter(row => row.active);
     const dates = Array.from({ length: 90 }, (_, i) => formatDateOnly(new Date(+run.day + (i - 90) * DAY)));
+    // Dates with completed sales anywhere in the store are observable.
+    // Keep unobserved dates as gaps so Python can align weekdays.
+    const observed = new Set(history.flatMap(row => Object.keys(row.sales ?? {})));
     const products = rows.map(row => ({
-      productId: row.id, values: dates.slice(90 - row.days).map(date => row.sales?.[date] ?? 0),
+      productId: row.id,
+      values: dates.slice(90 - row.days).map(date => observed.has(date) ? row.sales?.[date] ?? 0 : null),
     }));
     const output = z.array(result).length(rows.length).parse(JSON.parse(await predict({ day, products })));
     const data = rows.map((row, i) => {
       const forecast = output[i];
-      if (forecast.productId !== row.id || forecast.days !== row.days ||
+      if (forecast.productId !== row.id || forecast.days !== products[i].values.filter(value => value !== null).length ||
           forecast.dailyPredictions?.some((p, j) => p.date !== formatDateOnly(new Date(+run.day + j * DAY)))) {
         throw new Error('Forecast output does not match its input');
       }
