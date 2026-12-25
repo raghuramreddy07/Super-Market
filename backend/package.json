@@ -12,6 +12,7 @@
     "prisma:seed": "node prisma/seed.js",
     "bootstrap:manager": "node prisma/bootstrapManager.js",
     "test": "node --test --test-concurrency=1 tests/*.test.js",
+    "forecast:check": "\"${FORECAST_PYTHON:-python3}\" -B -m unittest discover -s ml",
     "postinstall": "prisma generate"
   },
   "dependencies": {

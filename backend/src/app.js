@@ -1,3 +1,4 @@
+import { intelligenceRouter } from './modules/intelligence/intelligence.routes.js';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
@@ -40,6 +41,7 @@ export function createApp({ oauthVerifier } = {}) {
 
   app.use('/api/auth', createAuthRouter({ oauthVerifier }));
   app.use('/api/ai', aiRouter);
+  app.use('/api/intelligence', intelligenceRouter);
   app.use('/api/users', usersRouter);
   app.use('/api/categories', categoriesRouter);
   app.use('/api/products', productsRouter);

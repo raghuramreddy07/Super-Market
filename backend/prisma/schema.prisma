@@ -110,6 +110,7 @@ model Category {
 }
 
 model Product {
+  forecasts InventoryForecast[]
   id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   categoryId         String   @map("category_id") @db.Uuid
   sku                String   @unique @db.VarChar(64)
@@ -438,4 +439,40 @@ model StockAdjustment {
   @@index([salesReturnId])
   @@index([adjustedById])
   @@map("stock_adjustments")
+}
+
+enum ForecastStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+
+  @@map("forecast_status")
+}
+
+model ForecastRun {
+  id         String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  day        DateTime       @db.Date
+  trigger    String         @db.VarChar(16)
+  status     ForecastStatus @default(RUNNING)
+  startedAt  DateTime       @default(now()) @map("started_at") @db.Timestamptz(6)
+  finishedAt DateTime?      @map("finished_at") @db.Timestamptz(6)
+  error      String?
+  results    InventoryForecast[]
+
+  @@index([status, startedAt])
+  @@index([day, status])
+  @@map("forecast_runs")
+}
+
+model InventoryForecast {
+  runId          String      @map("run_id") @db.Uuid
+  productId      String      @map("product_id") @db.Uuid
+  forecast       Json
+  recommendation Json
+  run            ForecastRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  product        Product     @relation(fields: [productId], references: [id])
+
+  @@id([runId, productId])
+  @@index([productId])
+  @@map("inventory_forecasts")
 }

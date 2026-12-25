@@ -149,3 +149,35 @@ The moving_average migration renames the existing snapshot column, then reconstr
 current costs in event order for stocked products. Ambiguous times, unknown incoming
 costs and unreconciled balances abort the transaction. Review any such records before
 retrying. Restart the API with the regenerated Prisma client.
+
+## Inventory intelligence
+
+Managers open **Management → Inventory intelligence** at `/intelligence`. Viewing the page reads the last complete snapshot. Refresh requests a new snapshot. Orders, stock, sale items and batch allocations are never changed by this feature.
+
+### Deploy on Render
+
+Keep the existing Node service with root directory `backend`. Use Python 3.9+ on the same machine. The forecaster uses only the standard library. No pip packages, external AI credentials, durable filesystem or Python server are required.
+
+- Build command — `npm ci && npm run forecast:check`. The existing postinstall generates the Prisma client.
+- Before starting the updated backend, run `npm run prisma:deploy` once against the target database using the existing migration process. Use Render's pre-deploy command if available or run the migration from an authorized environment. Confirm migration `20261225010000_inventory_intelligence` succeeded.
+- Start command — `npm start`. Keep existing database, authentication and CORS settings. Set `FORECAST_PYTHON` to the interpreter path if `python3` is unavailable on PATH. The build check uses the Render environment. Set `FORECAST_BUFFER_FACTOR` to a nonnegative multiplier, default 1.
+- Deploy the frontend on Vercel with the existing build and API rewrite. No new frontend secrets.
+- Verify the first run in the manager dashboard. See [Render native runtime tools](https://render.com/docs/native-runtimes) and [free web service sleep](https://render.com/docs/free). A sleeping service cannot execute at midnight. Startup catches up for the current date when the process resumes. An exact midnight run needs an awake backend.
+
+### Forecast and order policy
+
+The scheduler uses midnight Asia/Kolkata, with startup and recovery checks. Successful days skip scheduled work. A short database advisory lock serializes claims. A partial unique index permits one RUNNING row. Workers older than ten minutes can be reclaimed and cannot publish after replacement. Failed scheduled work has at most two retries per date. Manual requests return 409 during a run or within 60 seconds of the last start. The Python child has a 90-second timeout and a 32 MiB output limit. A failed or invalid response leaves the previous successful snapshot available. Check backend logs for the run ID.
+
+One read snapshot aggregates the previous 90 complete store days, shortening the window for newer products. Each completed sale line contributes quantity minus all its returns, floored at zero on the original sale date. Dates without sales are zeros. Python receives only the start date, product IDs and daily quantities. Products need 28 observed calendar days and 7 positive days. Missing history and all-zero series receive a status and no order quantity.
+
+Python compares a mean baseline, simple exponential smoothing at two fixed smoothing rates and weekday averages. Each training fold caps quantities at five times its median positive sale day. One to four successive seven-day holdouts measure mean absolute error in original units against uncapped sales. A candidate must beat the baseline by more than 5% on the same folds. The selected method refits on all available days. Its daily level or seven weekday levels are saved with the prediction. To reproduce a saved 30-day series, pipe one available result's forecast JSON into `python3 -I ml/forecast.py --replay`. Daily retraining uses fresh history. Validation measures seven-day performance, not guaranteed 30-day accuracy. Stockouts, missing imports, promotions and holidays can distort demand.
+
+The horizon begins on the run date, including the full current day even for a manual refresh. Review orders against recent activity. Sellable stock uses current stock less positive expired balances on received batches that have yet to be written off. Damaged units already excluded by inventory operations are never deducted twice. Draft purchase lines without past expiry dates count as provisional incoming supply. Confirm drafts with suppliers before relying on them. Received and cancelled purchases do not count as incoming.
+
+Suggested quantity = max(0, seven-day demand + reorder level × buffer factor − sellable − draft supply). Whole units round up and fractional units use three decimals. The schema has no dedicated safety stock, lead time, minimum order or pack-size fields. Reorder level is a proxy. Set the factor to zero to disable it.
+
+### API and verification
+
+All routes under `/api/intelligence` use the existing authenticated manager session. GET `/latest` returns the combined snapshot, GET `/forecasts` returns product forecasts, GET `/recommendations` returns positive suggested orders and GET `/status` returns the last success, next scheduled time and latest 20 attempts. POST `/refresh` returns 202 when accepted. Poll status until the run finishes.
+
+Run `npm run forecast:check` in backend. Run the backend integration suite as described above only against a dedicated migrated test database. Run `npm run build` in frontend. In a manager session, refresh once, confirm the run timestamp changes, select a product and compare the order against its stock and drafts. A staff session should redirect to POS and receive 403 on all five endpoints.

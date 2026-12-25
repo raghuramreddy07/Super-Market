@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  ChartNoAxesCombined,
   Bell,
   LockKeyhole,
   Sparkles,
@@ -52,6 +53,7 @@ const groups = [
   ['Directory', ['suppliers', 'Suppliers', Truck], ['customers', 'Customers', Contact]],
   [
     'Management',
+    ['intelligence', 'Inventory intelligence', ChartNoAxesCombined],
     ['payments', 'Supplier balances', WalletCards],
     ['reports', 'Reports', BarChart3],
     ['users', 'Users & invites', Users],
@@ -79,7 +81,7 @@ function Sidebar({ close }) {
           <section key={title}>
             <small>{title}</small>
             {links.map(([path, name, Icon]) =>
-              (path === 'users' || path === 'payments') && user.role !== 'MANAGER' ? null : (
+              ['users', 'payments', 'intelligence'].includes(path) && user.role !== 'MANAGER' ? null : (
                 <NavLink key={path} title={name} className="nav-link" to={'/' + path} onClick={close}>
                   <Icon size={18} />
                   <span>{name}</span>

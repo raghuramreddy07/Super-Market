@@ -1,3 +1,4 @@
+import { IntelligencePage } from './pages/IntelligencePage';
 import { StockPage } from './pages/StockPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
@@ -51,6 +52,9 @@ export function App() {
             }
           >
             <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/intelligence" element={
+              <ProtectedRoute allowedRoles={['MANAGER']}><IntelligencePage /></ProtectedRoute>
+            } />
             <Route path="/categories" element={<DirectoryPage key="categories" type="categories" />} />
             <Route path="/suppliers" element={<DirectoryPage key="suppliers" type="suppliers" />} />
             <Route path="/customers" element={<DirectoryPage key="customers" type="customers" />} />
