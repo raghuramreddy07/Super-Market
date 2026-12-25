@@ -1,3 +1,4 @@
+import { removeRestoredExpiredStock } from '../../lib/expiryStock.js';
 import {
   AdjustmentReason,
   PaymentMethod,
@@ -395,7 +396,11 @@ router.post(
           prod.currentStock = newStockStr;
           prod.costPrice = newCost;
 
-          await restoreAllocationsForSaleItem(tx, item.saleItem.id, item.qtyScaled3);
+          const restored = await restoreAllocationsForSaleItem(tx, item.saleItem.id, item.qtyScaled3);
+          prod.currentStock = (await removeRestoredExpiredStock(tx, restored, {
+            adjustedById: req.user.id,
+            salesReturnId: salesReturn.id,
+          })) ?? newStockStr;
         } else {
           // Damaged return: stock was already deducted during the original sale.
           // Do NOT increase currentStock or deduct a second time; log a DAMAGED StockAdjustment referencing the return.

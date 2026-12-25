@@ -103,7 +103,7 @@ export function PosPage() {
 
   async function handleCheckout(e) {
     e.preventDefault();
-    if (cart.length === 0) return;
+    if (submitting || cart.length === 0) return;
     setError('');
     if (!customerName.trim()) return setError('Enter the customer name.');
     if (!/^(?:\+?91|0)?[6-9]\d{9}$/.test(customerPhone.replace(/[-\s()]/g, ''))) {
@@ -126,12 +126,15 @@ export function PosPage() {
       };
       const signature = JSON.stringify(payload);
       if (attempt.current?.signature !== signature) {
-        attempt.current = { signature, checkoutId: crypto.randomUUID() };
+        attempt.current = { signature, phone, checkoutId: crypto.randomUUID() };
       }
       const data = await apiRequest('/sales', {
         method: 'POST',
         body: { ...payload, checkoutId: attempt.current.checkoutId },
       });
+      if (!data?.sale?.id || !data.sale.saleNumber || !Array.isArray(data.sale.items)) {
+        throw new Error('Missing sale confirmation');
+      }
       attempt.current = null;
       setReceipt(data.sale);
       window.scrollTo(0, 0);
@@ -143,9 +146,15 @@ export function PosPage() {
       setDiscountAmount('0.00');
       setTaxAmount('0.00');
       setNotes('');
-      await loadCatalog();
+      await loadCatalog().catch(() => {
+        setError('Sale completed. Refresh the page to update stock before the next sale.');
+      });
     } catch (err) {
-      setError(err.message);
+      setError(
+        err.status >= 400 && err.status < 500
+          ? err.message
+          : 'Sale confirmation unavailable. Keep this page open and retry Complete sale without changing the basket or customer details.',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -158,7 +167,8 @@ export function PosPage() {
     const timer = setTimeout(async () => {
       try {
         const { customers } = await apiRequest('/customers?includeInactive=true&q=' + phone);
-        if (!active) return;
+        // A late lookup must not change the payload of a pending retry.
+        if (!active || attempt.current?.phone === phone) return;
         const match = customers.find((c) => c.phone === '+91' + phone);
         if (match?.isActive) setCustomerName(match.fullName);
         setLookup(

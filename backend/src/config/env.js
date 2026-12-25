@@ -18,7 +18,7 @@ const envSchema = z.object({
   GOOGLE_REDIRECT_URI: z.string().default('http://localhost:4000/api/auth/google/callback'),
   INVITE_TTL_HOURS: z.coerce.number().int().positive().default(168),
   EXPIRY_TIMEZONE: z.string().min(1).default('Asia/Kolkata'),
-  EXPIRY_CRON_SCHEDULE: z.string().min(1).default('0 8 * * *'),
+  EXPIRY_CRON_SCHEDULE: z.string().min(1).default('0 0 * * *'),
   EXPIRY_JOB_ENABLED: z
     .enum(['true', 'false'])
     .default('true')

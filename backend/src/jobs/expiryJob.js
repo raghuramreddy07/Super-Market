@@ -1,7 +1,9 @@
 import { NotificationType, Prisma, PurchaseStatus } from '@prisma/client';
+import { lockProductsOrdered } from '../lib/inventory.js';
+import { expireBatch } from '../lib/expiryStock.js';
 import { env } from '../config/env.js';
 import { formatDateOnly, todayDateString } from '../lib/date.js';
-import { buildExpiryAlertCopy, getExpiryMilestone } from '../lib/expiry.js';
+import { buildExpiryAlertCopy, EXPIRY_THRESHOLDS, getExpiryMilestone } from '../lib/expiry.js';
 import { prisma } from '../lib/prisma.js';
 
 export const EXPIRY_JOB_NAME = 'expiry_daily_check';
@@ -14,16 +16,15 @@ let scheduledTask = null;
  * advisory lock so multiple backend instances never run the job concurrently.
  *
  * - Normal daily/catch-up runs (`force: false`) skip if `job_executions` already
- *   recorded a COMPLETED run for `todayIST` (YYYY-MM-DD).
+ *   recorded a COMPLETED run for `today` (YYYY-MM-DD).
  * - Manual runs (`force: true`) still acquire the advisory lock and deduplicate
  *   notifications via UNIQUE (purchase_item_id, milestone_key).
  */
 export async function runExpiryCheck({ force = false, reason = 'scheduled', now = new Date() } = {}) {
-  const timeZone = env.EXPIRY_TIMEZONE || 'Asia/Kolkata';
-  const todayStr = todayDateString(now, timeZone);
-  const runKey = force ? `manual:${now.toISOString()}` : todayStr;
-
+  let runKey;
   try {
+    const todayStr = todayDateString(now, env.EXPIRY_TIMEZONE);
+    runKey = force ? `manual:${now.toISOString()}` : todayStr;
     return await prisma.$transaction(async (tx) => {
       const [lockRow] = await tx.$queryRaw(
         Prisma.sql`SELECT pg_try_advisory_xact_lock(${EXPIRY_ADVISORY_LOCK_KEY}) AS acquired`
@@ -67,11 +68,32 @@ export async function runExpiryCheck({ force = false, reason = 'scheduled', now 
         },
       });
 
+      const today = new Date(todayStr);
+      const active = {
+        remainingQty: { gt: 0 },
+        purchase: { status: PurchaseStatus.RECEIVED },
+        expiryAdjustment: { is: null },
+      };
+      const overdue = { ...active, expiryDate: { lt: today } };
+      // Discover IDs only. A sale may commit while we wait for the product locks.
+      const pending = await tx.purchaseItem.findMany({
+        where: overdue,
+        select: { productId: true },
+        distinct: ['productId'],
+      });
+      const ids = pending.map((row) => row.productId);
+      await lockProductsOrdered(tx, ids);
+      const expired = ids.length ? await tx.purchaseItem.findMany({
+        where: { ...overdue, productId: { in: ids } },
+        include: { purchase: { select: { purchaseNumber: true } } },
+        orderBy: [{ expiryDate: 'asc' }, { id: 'asc' }],
+      }) : [];
+      for (const batch of expired) await expireBatch(tx, batch);
+
       const items = await tx.purchaseItem.findMany({
         where: {
-          expiryDate: { not: null },
-          remainingQty: { gt: 0 },
-          purchase: { status: PurchaseStatus.RECEIVED },
+          ...active,
+          expiryDate: { gte: today, lte: new Date(today.getTime() + EXPIRY_THRESHOLDS.EXPIRING_SOON_DAYS * 86400000) },
         },
         include: {
           product: { select: { id: true, name: true, sku: true, unitOfMeasure: true } },
@@ -103,13 +125,13 @@ export async function runExpiryCheck({ force = false, reason = 'scheduled', now 
         });
       }
 
-      let alertsCreated = 0;
+      let alertsCreated = expired.length;
       if (candidates.length > 0) {
         const result = await tx.notification.createMany({
           data: candidates,
           skipDuplicates: true,
         });
-        alertsCreated = result.count;
+        alertsCreated += result.count;
       }
 
       await tx.jobExecution.update({
@@ -117,7 +139,7 @@ export async function runExpiryCheck({ force = false, reason = 'scheduled', now 
         data: {
           status: 'COMPLETED',
           finishedAt: new Date(),
-          itemsChecked: items.length,
+          itemsChecked: items.length + expired.length,
           alertsCreated,
         },
       });
@@ -127,10 +149,11 @@ export async function runExpiryCheck({ force = false, reason = 'scheduled', now 
         reason,
         runKey,
         today: todayStr,
-        itemsChecked: items.length,
+        batchesExpired: expired.length,
+        itemsChecked: items.length + expired.length,
         alertsCreated,
       };
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 60000 });
   } catch (err) {
     // Log error without crashing the server loop.
     console.error(`[expiry-job] Failed (${reason}):`, err.message);
@@ -139,7 +162,7 @@ export async function runExpiryCheck({ force = false, reason = 'scheduled', now 
 }
 
 /**
- * Start the daily node-cron expiry monitor in Asia/Kolkata timezone and
+ * Start the daily node-cron expiry monitor in the configured timezone and
  * immediately trigger a catch-up run if today's execution was missed while offline.
  */
 export async function startExpiryScheduler() {
@@ -158,7 +181,7 @@ export async function startExpiryScheduler() {
     return null;
   }
 
-  const schedule = env.EXPIRY_CRON_SCHEDULE || '0 8 * * *';
+  const schedule = env.EXPIRY_CRON_SCHEDULE;
   const timezone = env.EXPIRY_TIMEZONE || 'Asia/Kolkata';
 
   if (!cron.validate(schedule)) {
@@ -166,34 +189,20 @@ export async function startExpiryScheduler() {
     return null;
   }
 
-  if (scheduledTask) {
-    scheduledTask.stop();
+  if (scheduledTask) return scheduledTask;
+  todayDateString(new Date(), timezone); // Validate before registering cron.
+
+  async function run(reason) {
+    const result = await runExpiryCheck({ reason });
+    if (!result.failed && !result.skipped) {
+      console.log(
+        `[expiry-job] ${reason} ${result.runKey}: expired ${result.batchesExpired} batches, created ${result.alertsCreated} alerts.`
+      );
+    }
   }
 
-  scheduledTask = cron.schedule(
-    schedule,
-    () => {
-      runExpiryCheck({ force: false, reason: 'cron' }).then((res) => {
-        if (res && !res.skipped && !res.failed) {
-          console.log(
-            `[expiry-job] Checked ${res.itemsChecked} batches, created ${res.alertsCreated} alerts (${res.runKey}).`
-          );
-        }
-      });
-    },
-    { timezone }
-  );
-
-  // Missed-execution catch-up on server startup (non-blocking).
-  setImmediate(() => {
-    runExpiryCheck({ force: false, reason: 'startup-catchup' }).then((res) => {
-      if (res && !res.skipped && !res.failed) {
-        console.log(
-          `[expiry-job] Startup catch-up checked ${res.itemsChecked} batches, created ${res.alertsCreated} alerts (${res.runKey}).`
-        );
-      }
-    });
-  });
+  scheduledTask = cron.schedule(schedule, () => run('cron'), { timezone });
+  setImmediate(() => run('startup-catchup'));
 
   console.log(`[expiry-job] Scheduled daily check (${schedule}, ${timezone}).`);
   return scheduledTask;

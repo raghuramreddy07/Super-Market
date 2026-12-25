@@ -343,6 +343,67 @@ describe('Moving weighted average', () => {
   });
   after(() => prisma.$disconnect());
 
+  it('completes the first checkout after a product lock exceeds five seconds', async () => {
+    await receive(await draft('10')).expect(200);
+    auth = authHeaderFor(await createTestUser({ role: UserRole.STAFF, email: 'staff@test.local' }));
+    const body = {
+      checkoutId: crypto.randomUUID(), customerName: 'Jane', customerPhone: '9876543210',
+      paymentMethod: 'CASH', items: [{ productId, quantity: '1' }],
+    };
+    let pending;
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM products WHERE id = ${productId}::uuid FOR UPDATE`;
+      pending = post('sales', body).then((response) => response);
+      await new Promise((resolve) => setTimeout(resolve, 5500));
+    }, { timeout: 10_000 });
+
+    const first = await pending;
+    assert.equal(first.status, 201, first.body.error?.message);
+    const retry = await post('sales', body).expect(201);
+    assert.equal(retry.body.sale.id, first.body.sale.id);
+    await check('99', '10');
+    assert.equal(await prisma.sale.count(), 1);
+    assert.equal(await prisma.saleItem.count(), 1);
+    assert.equal(await prisma.saleItemBatchAllocation.count(), 1);
+    assert.equal((await prisma.purchaseItem.findFirstOrThrow()).remainingQty.toString(), '99');
+  });
+
+  it('rolls back a failed batch allocation and safely replays a staff checkout', async () => {
+    await receive(await draft('10')).expect(200);
+    auth = authHeaderFor(await createTestUser({ role: UserRole.STAFF, email: 'staff@test.local' }));
+    const body = {
+      checkoutId: crypto.randomUUID(), customerName: 'Jane', customerPhone: '9876543210',
+      paymentMethod: 'CASH', items: [{ productId, quantity: '1' }],
+    };
+    async function verify(count) {
+      await check(String(100 - count), '10');
+      assert.equal((await prisma.purchaseItem.findFirstOrThrow()).remainingQty.toString(), String(100 - count));
+      for (const model of [prisma.customer, prisma.sale, prisma.saleItem, prisma.saleItemBatchAllocation]) {
+        assert.equal(await model.count(), count);
+      }
+    }
+    await post('sales', { ...body, items: [{ productId, quantity: '101' }] }).expect(409);
+    await verify(0);
+
+    // Force the final write to fail after stock, customer, sale and batch updates.
+    await prisma.$executeRaw`ALTER TABLE sale_item_batch_allocations
+      ADD CONSTRAINT test_reject_allocation CHECK (false) NOT VALID`;
+    try {
+      const failed = await post('sales', body).expect(500);
+      assert.match(failed.body.error.message, /test_reject_allocation/);
+      await verify(0);
+    } finally {
+      await prisma.$executeRaw`ALTER TABLE sale_item_batch_allocations DROP CONSTRAINT test_reject_allocation`;
+    }
+    const first = await post('sales', body).expect(201);
+    await verify(1);
+    const replay = await post('sales', body).expect(201);
+    assert.deepEqual(replay.body, first.body);
+    await verify(1);
+    await post('sales', { ...body, paymentMethod: 'CARD' }).expect(409);
+    await verify(1);
+  });
+
   it('weights remaining stock, preserves snapshots, and processes checkout retries once', async () => {
     const first = await draft('10');
     await receive(first).expect(200);

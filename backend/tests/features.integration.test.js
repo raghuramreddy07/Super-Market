@@ -42,6 +42,112 @@ describe('New Features Integration Tests (run against dedicated _test DB after m
     await resetTestDatabase();
   });
 
+  const now = new Date('2030-01-10T12:00:00Z');
+
+  async function inventory() {
+    const auth = authHeaderFor(await createTestUser());
+    const { supplierId, productId } = await seedBase(auth);
+    async function receive(quantity, expiryDate = '2030-01-09') {
+      const result = await request(app).post('/api/purchases').set('Authorization', auth).send({
+        supplierId, items: [{ productId, quantity, unitCost: '3.00', expiryDate }],
+      }).expect(201);
+      const purchaseId = result.body.purchase.id;
+      await request(app).post(`/api/purchases/${purchaseId}/receive`).set('Authorization', auth).expect(200);
+      return prisma.purchaseItem.findFirstOrThrow({ where: { purchaseId } });
+    }
+    function sell(quantity) {
+      return request(app).post('/api/sales').set('Authorization', auth).send({
+        checkoutId: crypto.randomUUID(), customerName: 'Asha', customerPhone: '9876543210',
+        paymentMethod: 'CASH', items: [{ productId, quantity }],
+      });
+    }
+    async function stock() {
+      return (await prisma.product.findUniqueOrThrow({ where: { id: productId } })).currentStock.toString();
+    }
+    return { receive, sell, stock, auth };
+  }
+
+  it('expires only the FEFO balance and survives retries, concurrent workers and restart', async () => {
+    const { receive, sell, stock, auth } = await inventory();
+    const first = await receive('100');
+    await receive('5', '2030-01-10');
+    await receive('7', '2030-04-01');
+    const sale = await sell('60').expect(201);
+    const runs = await Promise.all([runExpiryCheck({ now }), runExpiryCheck({ now })]);
+    assert.equal(runs.filter((r) => r.batchesExpired === 1).length, 1);
+    const restarted = await import('../src/jobs/expiryJob.js?restart');
+    assert.equal((await restarted.runExpiryCheck({ now, reason: 'startup-catchup' })).skipped, true);
+    assert.equal((await runExpiryCheck({ now, force: true })).batchesExpired, 0);
+    assert.equal(await stock(), '12');
+    const [adj] = await prisma.stockAdjustment.findMany();
+    assert.equal(adj.expiredBatchId, first.id);
+    assert.equal(adj.quantityDelta.toString(), '-40');
+    assert.equal(adj.stockBefore.toString(), '52');
+    assert.equal(adj.stockAfter.toString(), '12');
+    const alerts = await prisma.notification.findMany({ where: { purchaseItemId: first.id } });
+    assert.equal(alerts.length, 1);
+    assert.match(alerts[0].message, /40 .*purchase .*2030-01-09/);
+    await request(app).post(`/api/sales/${sale.body.sale.id}/void`).set('Authorization', auth)
+      .send({ reason: 'Wrong bill' }).expect(200);
+    assert.equal(await stock(), '12');
+    assert.equal(await prisma.stockAdjustment.count({ where: { expiredBatchId: first.id } }), 1);
+    assert.equal((await runExpiryCheck({ now, force: true })).batchesExpired, 0);
+  });
+
+  it('skips a fully sold batch with no stock', async () => {
+    const { receive, sell, stock } = await inventory();
+    await receive('5');
+    await sell('5').expect(201);
+    assert.equal((await runExpiryCheck({ now })).batchesExpired, 0);
+    assert.equal(await stock(), '0');
+    assert.equal(await prisma.stockAdjustment.count(), 0);
+    assert.equal(await prisma.notification.count(), 0);
+  });
+
+  it('removes a good return to a batch that was fully sold at midnight', async () => {
+    const { receive, sell, stock, auth } = await inventory();
+    const batch = await receive('5', '2020-01-01');
+    const { body: { sale } } = await sell('5').expect(201);
+    assert.equal((await runExpiryCheck()).batchesExpired, 0);
+    await request(app).post('/api/sales-returns').set('Authorization', auth).send({
+      saleId: sale.id, refundMethod: 'CASH',
+      items: [{ saleItemId: sale.items[0].id, quantity: '2', condition: 'GOOD', reason: 'Unopened' }],
+    }).expect(201);
+    assert.equal(await stock(), '0');
+    const adj = await prisma.stockAdjustment.findUniqueOrThrow({ where: { expiredBatchId: batch.id } });
+    assert.equal(adj.quantityDelta.toString(), '-2');
+    const check = await request(app).post('/api/expiry/check').set('Authorization', auth).expect(200);
+    assert.equal(check.body.result.batchesExpired, 0);
+    assert.equal(await prisma.stockAdjustment.count(), 1);
+  });
+
+  it('serializes checkout and expiry without double deduction', async () => {
+    const { receive, sell, stock } = await inventory();
+    await receive('10');
+    const [sale, result] = await Promise.all([sell('3'), runExpiryCheck({ now })]);
+    assert.ok([201, 409].includes(sale.status), sale.text);
+    assert.equal(result.batchesExpired, 1);
+    const adj = await prisma.stockAdjustment.findFirstOrThrow();
+    assert.equal(adj.quantityDelta.toString(), sale.status === 201 ? '-7' : '-10');
+    assert.equal(await stock(), '0');
+  });
+
+  it('rolls back all writes on notification failure and can retry', async () => {
+    const { receive, stock } = await inventory();
+    const batch = await receive('9');
+    const duplicate = await prisma.notification.create({ data: {
+      purchaseItemId: batch.id, milestoneKey: 'WRITTEN_OFF:2030-01-09', title: 'Conflict', message: 'Test',
+    } });
+    assert.equal((await runExpiryCheck({ now })).failed, true);
+    assert.equal(await stock(), '9');
+    assert.equal((await prisma.purchaseItem.findUnique({ where: { id: batch.id } })).remainingQty.toString(), '9');
+    assert.equal(await prisma.stockAdjustment.count(), 0);
+    assert.equal(await prisma.jobExecution.count(), 0);
+    await prisma.notification.delete({ where: { id: duplicate.id } });
+    assert.equal((await runExpiryCheck({ now })).batchesExpired, 1);
+    assert.equal(await stock(), '0');
+  });
+
   after(async () => {
     await prisma.$disconnect();
   });

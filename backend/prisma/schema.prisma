@@ -228,6 +228,7 @@ model PurchaseItem {
   product          Product                   @relation(fields: [productId], references: [id], onDelete: Restrict)
   batchAllocations SaleItemBatchAllocation[]
   notifications    Notification[]
+  expiryAdjustment StockAdjustment? @relation("BatchExpiry")
 
   @@unique([purchaseId, productId])
   @@index([purchaseId])
@@ -414,6 +415,8 @@ model JobExecution {
 }
 
 model StockAdjustment {
+  expiredBatchId String? @unique @map("expired_batch_id") @db.Uuid
+  expiredBatch PurchaseItem? @relation("BatchExpiry", fields: [expiredBatchId], references: [id], onDelete: Restrict)
   id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   productId     String           @map("product_id") @db.Uuid
   salesReturnId String?          @map("sales_return_id") @db.Uuid
@@ -423,12 +426,12 @@ model StockAdjustment {
   stockBefore   Decimal          @map("stock_before") @db.Decimal(12, 3)
   stockAfter    Decimal          @map("stock_after") @db.Decimal(12, 3)
   notes         String
-  adjustedById  String           @map("adjusted_by_id") @db.Uuid
+  adjustedById  String?          @map("adjusted_by_id") @db.Uuid
   createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
 
   product     Product      @relation(fields: [productId], references: [id], onDelete: Restrict)
   salesReturn SalesReturn? @relation(fields: [salesReturnId], references: [id], onDelete: SetNull)
-  adjustedBy  User         @relation("StockAdjustmentUser", fields: [adjustedById], references: [id], onDelete: Restrict)
+  adjustedBy  User?        @relation("StockAdjustmentUser", fields: [adjustedById], references: [id], onDelete: Restrict)
 
   @@index([productId, createdAt])
   @@index([reason, createdAt])

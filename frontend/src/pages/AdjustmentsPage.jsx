@@ -182,7 +182,7 @@ export function AdjustmentsPage() {
             ['Change', (a) => a.quantityDelta],
             ['Before → After', (a) => a.stockAfter],
             ['Notes', (a) => a.notes],
-            ['By', (a) => a.adjustedBy?.fullName],
+            ['By', (a) => a.adjustedBy?.fullName ?? 'System'],
           ]}
           filters={{ reasons: (a) => a.reason }}
           search="Search adjustments"
@@ -201,7 +201,7 @@ export function AdjustmentsPage() {
                 {a.stockBefore} → {a.stockAfter}
               </td>
               <td>{a.notes}</td>
-              <td>{a.adjustedBy?.fullName}</td>
+              <td>{a.adjustedBy?.fullName ?? 'System'}</td>
             </tr>
           )}
         </DataTable>

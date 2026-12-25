@@ -1,3 +1,4 @@
+import { removeRestoredExpiredStock } from '../../lib/expiryStock.js';
 import { createHash } from 'node:crypto';
 import { allocateStockFefo, restoreAllocationsForSaleItem } from '../../lib/batches.js';
 import { costCents, incomingCost } from '../../lib/cost.js';
@@ -297,7 +298,7 @@ router.post(
       }
 
       return createdSale;
-    });
+    }, { timeout: 15_000 }); // Include time waiting for inventory locks and FEFO writes.
 
     res.status(201).json({ sale: serializeSale(sale, req.user.role) });
   })
@@ -337,7 +338,7 @@ router.post(
         const product = lockedProducts.get(item.productId);
         const currentStockScaled3 = toScaledInt(product.currentStock, 3);
         const restoredQtyScaled3 = toScaledInt(item.quantity.toString(), 3);
-        await restoreAllocationsForSaleItem(tx, item.id, null);
+        const restored = await restoreAllocationsForSaleItem(tx, item.id, null);
         await tx.product.update({
           where: { id: item.productId },
           data: {
@@ -346,6 +347,7 @@ router.post(
             updatedById: req.user.id,
           },
         });
+        await removeRestoredExpiredStock(tx, restored, { adjustedById: req.user.id });
       }
 
       return tx.sale.update({

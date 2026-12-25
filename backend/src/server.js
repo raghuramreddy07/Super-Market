@@ -7,7 +7,7 @@ const app = createApp();
 
 const server = app.listen(env.PORT, () => {
   console.log(`Supermarket API listening on http://127.0.0.1:${env.PORT}`);
-  startExpiryScheduler();
+  startExpiryScheduler().catch((err) => console.error('[expiry-job] Startup failed:', err.message));
 });
 
 async function shutdown(signal) {

@@ -56,9 +56,12 @@ export function ExpiryPage() {
   async function loadExpiry() {
     setError('');
     const qs = new URLSearchParams();
-    if (includeExhausted) qs.set('includeExhausted', 'true');
+    if (includeExhausted || highlightedId) qs.set('includeExhausted', 'true');
     const data = await apiRequest(`/expiry${qs.toString() ? `?${qs.toString()}` : ''}`);
-    setItems(data.items || []);
+    const rows = data.items || [];
+    setItems(includeExhausted || !highlightedId ? rows : rows.filter(
+      (row) => row.purchaseItemId === highlightedId || Number(row.remainingQty) > 0,
+    ));
     setSummary(data.summary || {});
     setReferenceDate(data.referenceDate || '');
   }
@@ -68,7 +71,7 @@ export function ExpiryPage() {
     loadExpiry()
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [includeExhausted]);
+  }, [includeExhausted, highlightedId]);
 
   const filteredItems = useMemo(() => {
     if (statusFilter === 'DUE') {
@@ -86,9 +89,11 @@ export function ExpiryPage() {
       const res = data.result;
       if (res?.failed) {
         setError(`Expiry check failed: ${res.error}`);
+      } else if (res?.skipped) {
+        notify('An expiry check is already running.');
       } else {
         notify(
-          `Expiry check completed: ${res.itemsChecked} batches scanned, ${res.alertsCreated} new notification(s) created.`,
+          `Expiry check completed: ${res.itemsChecked} batches scanned, ${res.batchesExpired} expired, ${res.alertsCreated} new notification(s) created.`,
         );
       }
       await loadExpiry();
@@ -114,8 +119,8 @@ export function ExpiryPage() {
         <div>
           <h2>Expiry management</h2>
           <p>
-            Track remaining purchase-batch stock by expiry date (Asia/Kolkata
-            {referenceDate ? ` · as of ${referenceDate}` : ''}).
+            Checks remove stock from batches that have passed their expiry date
+            {referenceDate ? ` · as of ${referenceDate}` : ''}.
           </p>
         </div>
         {isManager && (
@@ -126,7 +131,7 @@ export function ExpiryPage() {
             onClick={handleRunCheck}
           >
             <RefreshCw size={16} />
-            {checking ? 'Checking…' : 'Run expiry check'}
+            {checking ? 'Checking…' : 'Process expired stock'}
           </button>
         )}
       </div>

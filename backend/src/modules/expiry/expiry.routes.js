@@ -1,3 +1,4 @@
+import { env } from '../../config/env.js';
 import { PurchaseStatus, UserRole } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -54,7 +55,7 @@ router.get(
   validate({ query: listQuerySchema }),
   asyncHandler(async (req, res) => {
     const { status, q, includeExhausted } = req.validatedQuery;
-    const todayStr = todayDateString();
+    const todayStr = todayDateString(new Date(), env.EXPIRY_TIMEZONE);
 
     const where = {
       expiryDate: { not: null },
@@ -147,7 +148,7 @@ router.get(
       throw notFound('Expiry batch record not found');
     }
 
-    res.json({ item: serializeExpiryItem(row, todayDateString()) });
+    res.json({ item: serializeExpiryItem(row, todayDateString(new Date(), env.EXPIRY_TIMEZONE)) });
   })
 );
 
