@@ -1,5 +1,8 @@
 import {
   BarChart3,
+  Bell,
+  LockKeyhole,
+  Sparkles,
   CalendarClock,
   ClipboardList,
   LogOut,
@@ -27,7 +30,7 @@ import { useState, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { AiAssistant } from './AiAssistant';
 import { NotificationBell } from './NotificationBell';
-import { Feedback } from './UI';
+import { Dialog, Feedback } from './UI';
 const groups = [
   [
     'Workspace',
@@ -105,6 +108,37 @@ function usePreference(key) {
   }];
 }
 
+function LockedAction({ label, icon: Icon, className, children }) {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return (
+    <>
+      <div className={className}>
+        <button
+          type="button"
+          className="notif-bell"
+          aria-label={label + ' — Manager access required'}
+          aria-haspopup="dialog"
+          title={label + ' — Manager access required'}
+          onClick={() => setOpen(true)}
+        >
+          <Icon size={19} />
+          <span className="action-lock"><LockKeyhole size={11} strokeWidth={2.5} /></span>
+        </button>
+      </div>
+      {open && (
+        <Dialog title="Manager Access Required" close={close}>
+          <div className="access-notice">
+            <span><LockKeyhole size={24} /></span>
+            <p>{children}</p>
+            <button type="button" className="btn btn-primary" onClick={close}>Close</button>
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
 export function AppLayout() {
   const { user, logout } = useAuth(),
     { pathname } = useLocation(),
@@ -147,8 +181,21 @@ export function AppLayout() {
               year: 'numeric',
             })}
           </span>
-          {user.role === 'MANAGER' && <AiAssistant key={user.id} />}
-          {user.role === 'MANAGER' && <NotificationBell />}
+          {user.role === 'MANAGER' ? (
+            <>
+              <AiAssistant key={user.id} />
+              <NotificationBell />
+            </>
+          ) : (
+            <>
+              <LockedAction label="AI Assistant" icon={Sparkles} className="ai-assistant">
+                The AI Assistant is available exclusively to users with Manager access.
+              </LockedAction>
+              <LockedAction label="Notifications" icon={Bell} className="notif-wrap">
+                Notifications are available exclusively to users with Manager access.
+              </LockedAction>
+            </>
+          )}
           <button className="profile" popoverTarget="account" aria-label="Account menu">
             <span className="avatar">
               {user.fullName

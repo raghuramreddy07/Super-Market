@@ -811,6 +811,46 @@ meter::-webkit-meter-optimum-value {
 .notif-bell:hover {
   background: var(--surface-alt);
 }
+.action-lock {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--gold);
+  color: var(--primary);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+dialog:has(.access-notice) {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--primary);
+}
+.access-notice {
+  text-align: center;
+}
+.access-notice > span {
+  display: inline-grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  color: var(--gold);
+  background: var(--primary);
+}
+.access-notice p {
+  margin: 16px auto 22px;
+  max-width: 34ch;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.55;
+}
+.access-notice .btn {
+  min-width: 120px;
+}
 .notif-badge {
   position: absolute;
   top: -5px;
