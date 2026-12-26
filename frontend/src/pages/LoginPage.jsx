@@ -1,3 +1,4 @@
+import { Brand } from '../components/AppLayout.jsx';
 import { Eye, EyeOff, UserRound, LockKeyhole, Mail } from 'lucide-react';
 import { BrandIntro } from '../components/BrandIntro.jsx';
 import { apiRequest, apiUrl } from '../api/client.js';
@@ -22,6 +23,29 @@ const AUTH_ERROR_MESSAGES = {
 };
 
 
+function Skyline() {
+  return (
+    <svg className="skyline" viewBox="0 0 800 340" aria-hidden="true">
+      <defs>
+        <g id="parcel">
+          <path d="M0 0 72 -36 144 0 72 36Z M0 0V82L72 118 144 82V0 M72 36V118" />
+          <path opacity=".4" d="M36 -18 108 18V100 M0 82 72 46 144 82 M72 -36V46" />
+        </g>
+      </defs>
+      <g stroke="currentColor" fill="none" strokeWidth=".85">
+        {Array.from({length: 13}, (_, i) => (
+          <path key={i} opacity=".25" d={`M0 ${i*36-180}l800 400 M800 ${i*36-180}l-800 400`} />
+        ))}
+        {[[40,318],[184,318],[256,282],[400,282],[472,246],[544,210],[616,174],[688,138],
+          [472,318],[544,282],[616,246],[688,210],[760,174],[688,282],[760,246],
+          [544,200],[616,164],[688,128],[688,46]].map(([x,y]) =>
+          <use key={x+'-'+y} href="#parcel" x={x} y={y} />)}
+        <path fill="currentColor" opacity=".24" d="M688 46l72 -36 72 36 -72 36Z M544 200l72 -36 72 36 -72 36Z"/>
+      </g>
+    </svg>
+  );
+}
+
 function PasswordField({ name = 'password', label = 'Password', creating = false }) {
   const [shown, setShown] = useState(false);
   const Toggle = shown ? EyeOff : Eye;
@@ -44,14 +68,22 @@ function PasswordField({ name = 'password', label = 'Password', creating = false
 const titles = { login: 'Sign in', register: 'Create an account', reset: 'Reset password', code: 'Email sign-in' };
 
 export function LoginPage({ mode = 'login' }) {
+  const split = mode === 'login';
   const { user } = useAuth();
   const [params] = useSearchParams();
   const authError = params.get('authError');
   return (
     <BrandIntro bypass={mode !== 'login' || Boolean(authError) || Boolean(user)}>
-      <main className="login-page">
+      <main className={split ? 'login-page login-split' : 'login-page'}>
+        {split && (
+          <section className="welcome">
+            <Brand />
+            <p>Every item.<br />Every movement.<br /><em>In control.</em></p>
+            <Skyline />
+          </section>
+        )}
         <div className="auth-panel">
-          <div className="auth-logo"><img src="/inventiq.png" alt="Inventiq — Inventory Intelligence" /></div>
+          {!split && <div className="auth-logo"><img src="/inventiq.png" alt="Inventiq — Inventory Intelligence" /></div>}
           <AuthForm key={mode} mode={mode} authError={authError} />
         </div>
       </main>

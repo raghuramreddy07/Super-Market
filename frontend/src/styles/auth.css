@@ -80,6 +80,66 @@
   .auth-view { animation: intro-rise .32s ease-out; }
 }
 
+.welcome {
+  position: relative;
+  background: var(--primary);
+  color: var(--gold);
+  padding: 9vh 6vw;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(40px, 9vh, 110px);
+  padding-bottom: 25vh;
+  overflow: hidden;
+}
+.welcome .brand { width: min(27vw, 375px); }
+.welcome p {
+  position: relative;
+  z-index: 1;
+  color: var(--bg);
+  font-size: min(4.85vw, 84px);
+  line-height: 1.16;
+  letter-spacing: -.055em;
+  font-weight: 600;
+  margin: 0;
+}
+.welcome em { color: var(--gold); font-style: normal; }
+.skyline {
+  position: absolute;
+  bottom: -2%;
+  right: 0;
+  width: 100%;
+  opacity: .54;
+  mask-image: linear-gradient(165deg, transparent 20%, black 72%);
+}
+
+.login-split {
+  grid-template-columns: 55% 45%;
+  padding: 0;
+  overflow: clip;
+}
+.login-split .welcome { place-self: stretch; }
+.login-split .auth-panel { width: min(454px, 88%); padding-block: 32px; }
+.login-split h1 { margin-top: 0; }
+@media (max-width: 820px) {
+  .login-split { grid-template-columns: 100%; grid-template-rows: auto 1fr; }
+  .welcome { padding: 30px 7vw; gap: 20px; }
+  .welcome .brand { width: 196px; }
+  .welcome p { font-size: 26px; }
+  .skyline { width: 66%; }
+  .login-split .auth-panel { width: min(454px, 100% - 32px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .login-split .auth-view { animation: settle .85s cubic-bezier(.2,.8,.25,1) both; }
+  /* Wait for the intro to finish or be skipped before starting the drop. */
+  .intro-behind .login-split .auth-view { animation-play-state: paused; }
+}
+@keyframes settle {
+  from { opacity: 0; transform: translateY(calc(-50vh - 60%)); }
+  78% { opacity: 1; transform: translateY(4px); }
+  to { transform: translateY(0); }
+}
+
 .session-start { padding: 32px; color: var(--bg); }
 .session-start, .brand-intro {
   position: fixed;
