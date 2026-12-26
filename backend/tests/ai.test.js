@@ -16,7 +16,7 @@ test('manager chat uses session authorization and returns only safe results', as
   const original = prisma.user.findUnique;
   t.after(() => { prisma.user.findUnique = original; });
   prisma.user.findUnique = async ({ where }) => ({
-    id: where.id, role: where.id, inviteAcceptedAt: new Date(1), isActive: true,
+    id: where.id, role: where.id, inviteAcceptedAt: new Date(1), sessionVersion: 0, isActive: true,
   });
   let status = 200;
   const provider = t.mock.method(globalThis, 'fetch', async () => Response.json(
@@ -77,7 +77,7 @@ function chatHarness(t, batches) {
     t.after(() => { model[method] = original; });
     model[method] = fn;
   }
-  stub(prisma.user, 'findUnique', async () => ({ id: 'manager', role: 'MANAGER', inviteAcceptedAt: new Date(1), isActive: true }));
+  stub(prisma.user, 'findUnique', async () => ({ id: 'manager', role: 'MANAGER', inviteAcceptedAt: new Date(1), sessionVersion: 0, isActive: true }));
   t.mock.method(globalThis, 'fetch', async (_, options) => {
     requests.push(JSON.parse(options.body));
     const calls = batches.shift();

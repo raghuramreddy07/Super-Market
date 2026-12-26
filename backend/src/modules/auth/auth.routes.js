@@ -1,3 +1,4 @@
+import { passwordRouter } from './password.routes.js';
 import { emailOtp } from '../../lib/emailOtp.js';
 import { z } from 'zod';
 import { Prisma, UserRole } from '@prisma/client';
@@ -35,7 +36,7 @@ const googleStart = emailInput.extend({
   intent: z.enum(['signin', 'signup']),
 }).strict();
 
-const sessionFields = { inviteAcceptedAt: true, id: true, fullName: true, email: true, role: true, isActive: true };
+const sessionFields = { sessionVersion: true, inviteAcceptedAt: true, id: true, fullName: true, email: true, role: true, isActive: true };
 
 async function authenticateIdentity(identity, { email: expectedEmail } = {}, retry = true) {
   const { provider, subject, email, emailVerified, name } = identity;
@@ -128,6 +129,8 @@ export function createAuthRouter({ oauthVerifier = exchangeAndVerifyGoogleCode }
     standardHeaders: true,
     legacyHeaders: false,
   });
+
+  router.use(passwordRouter(authLimiter, sessionFields));
 
   function startGoogle(res, { intent, email }) {
     const { codeVerifier, codeChallenge, state, nonce } = createPkceChallenge();

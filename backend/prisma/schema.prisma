@@ -61,6 +61,9 @@ enum NotificationType {
 }
 
 model User {
+  username         String?   @unique @db.VarChar(32)
+  passwordHash     String?   @map("password_hash")
+  sessionVersion   Int       @default(0) @map("session_version")
   id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   fullName         String    @map("full_name") @db.VarChar(120)
   email            String    @unique @db.VarChar(255)

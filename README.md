@@ -6,7 +6,7 @@ Plain JavaScript full-stack inventory and POS management system for a single sup
 
 - **`backend/`**: Node.js + Express REST API (ESM JavaScript)
   - **ORM & DB**: Prisma 6 + PostgreSQL (10 MVP tables: `users`, `categories`, `products`, `suppliers`, `customers`, `purchases`, `purchase_items`, `sales`, `sale_items`, `stock_adjustments`)
-  - **Authentication**: Supabase email OTP and Google OAuth 2.0 / OIDC (Authorization Code + PKCE + `state` + `nonce` via `jose`) with verified Google sign-in and staff self-registration, bound `(oauth_provider, oauth_subject)`, and HTTP-only JWT session cookies
+  - **Authentication**: Username/email and bcrypt password, Supabase email OTP and Google OAuth 2.0 / OIDC (Authorization Code + PKCE + `state` + `nonce` via `jose`) with verified Google sign-in and staff self-registration, bound `(oauth_provider, oauth_subject)`, and HTTP-only JWT session cookies
   - **Concurrency & Data Integrity**: Deterministic sorted `SELECT ... FOR UPDATE` row locking inside Prisma `$transaction` blocks, exact BigInt scaled decimal arithmetic (`DECIMAL(12,2)` money, `DECIMAL(12,3)` quantities), PostgreSQL `CHECK (current_stock >= 0)` constraints, and immutable price/cost snapshots on `purchase_items` and `sale_items`
 - **`frontend/`**: React 19 + Vite (plain `.jsx`) SPA proxying `/api` to the backend
 
@@ -20,9 +20,22 @@ Email codes never replace a linked Google identity.
 
 Managers invite a specific email through Team. Share the login URL directly.
 Changing STAFF to MANAGER issues a pending invitation and pauses access until
-the next verified login. Renew expired invitations through Team. Manager
-sessions issued before this release require a fresh sign-in. No Neon migration
-or seed is required for installations already on the current schema.
+the next verified login. Renew expired invitations through Team. Password sign-in cannot accept a pending manager invitation.
+
+### Password authentication
+
+From `backend`, run `npm ci` and `npm run prisma:deploy` before deploying the new API.
+Check legacy users for duplicate case-insensitive addresses before applying the unique
+email index. Resolve conflicts with the account owners. No reseed is needed.
+
+At `/register`, choose a unique username and a passphrase of at least 15 characters
+(up to 72 UTF-8 bytes). Complete email verification to create a STAFF account.
+The API stores lowercase usernames and bcrypt hashes at cost 12. Existing verified
+accounts can set a password at `/forgot-password` and sign in by email.
+Resetting a password revokes existing app sessions. Google bindings remain intact.
+Registration and reset use the existing Supabase one-time email codes. Set the
+email OTP expiry to 600 seconds in Supabase and configure SMTP before launch.
+Email-code sign-in remains available at `/email-code`.
 
 ### Email verification on Render
 

@@ -33,7 +33,7 @@ function ProtectedRoute({ allowedRoles, children }) {
 
 function DefaultRedirect() {
   const { user, loading } = useAuth();
-  if (loading) return <div style={{ padding: 32 }}>Loading...</div>;
+  if (loading) return <div className="session-start" role="status">Loading...</div>;
   if (!user) return <Navigate to="/login" replace />;
   return <Navigate to={user.role === 'MANAGER' ? '/dashboard' : '/pos'} replace />;
 }
@@ -44,6 +44,9 @@ export function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<LoginPage mode="register" />} />
+          <Route path="/forgot-password" element={<LoginPage mode="reset" />} />
+          <Route path="/email-code" element={<LoginPage mode="code" />} />
           <Route
             element={
               <ProtectedRoute>

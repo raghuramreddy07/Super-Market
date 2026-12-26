@@ -5,7 +5,7 @@ export const AUTH_COOKIE_NAME = 'supermarket_token';
 export const OAUTH_TX_COOKIE_NAME = 'supermarket_oauth_tx';
 
 export function signAuthToken(user) {
-  return jwt.sign({ sub: user.id, accepted: user.inviteAcceptedAt?.getTime() }, env.JWT_SECRET, { expiresIn: '12h' });
+  return jwt.sign({ sub: user.id, version: user.sessionVersion ?? 0, accepted: user.inviteAcceptedAt?.getTime() }, env.JWT_SECRET, { expiresIn: '12h' });
 }
 
 export function verifyAuthToken(token) {

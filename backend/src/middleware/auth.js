@@ -32,12 +32,16 @@ export async function requireAuth(req, res, next) {
         role: true,
         isActive: true,
         inviteAcceptedAt: true,
+        sessionVersion: true,
       },
     });
 
     if (!user || !user.isActive) {
       return next(unauthorized('Account is inactive or no longer exists'));
     }
+
+    if ((payload.version ?? 0) !== user.sessionVersion) return next(unauthorized());
+    delete user.sessionVersion;
 
     // A session issued before promotion must never gain manager privileges.
     if (user.role === "MANAGER" && (!user.inviteAcceptedAt || payload.accepted !== user.inviteAcceptedAt.getTime())) {
